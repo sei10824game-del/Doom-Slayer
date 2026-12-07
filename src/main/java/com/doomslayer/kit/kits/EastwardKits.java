@@ -26,12 +26,20 @@ public abstract class EastwardKits extends SlayerKit {
     static final int PSI = 0xff7ad0, FIRE = 0xff9a30;
     static final ProjStyle BULLET = ProjStyle.make().color(0xffe080).size(0.12f).life(30).shape(ProjStyle.Shape.BOLT);
     static final ProjStyle BOMB = ProjStyle.make().color(0x303040).size(0.35f).life(30).gravity(0.05).explode(3.6f).bounce().shape(ProjStyle.Shape.GRENADE);
+    static final ProjStyle COG = ProjStyle.make().color(0xc0a050).size(0.4f).life(40).pierce(2).bounce().shape(ProjStyle.Shape.DISC);
+    static final ProjStyle FLOATER = ProjStyle.make().color(0xe05040).size(0.5f).life(40).gravity(-0.004).explode(3.4f).shape(ProjStyle.Shape.GRENADE);
     static final ProjStyle PSI_SHOT = ProjStyle.make().color(PSI).size(0.3f).life(40).pierce(1).shape(ProjStyle.Shape.PLASMA);
+    static final ProjStyle PSI_STUN = ProjStyle.make().color(0xc0a0ff).size(0.6f).life(40).pierce(0).shape(ProjStyle.Shape.ORB).onHit((p, pos, hit) -> { if (hit instanceof LivingEntity le) { le.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 70, 6)); le.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 70, 1)); } ProjStyle.defaultImpact(p, pos, hit); });
     static final ProjStyle PSI_BLAST = ProjStyle.make().color(PSI).size(0.8f).life(34).pierce(6).shape(ProjStyle.Shape.ORB);
 
     EastwardKits(String id, String name, String ja, double hp, int egg1, int egg2, String idle) {
         super(id, name, ja, "Eastward");
         eggPrimary = egg1; eggSecondary = egg2; maxHealth = hp; speed = 0.33; armor = 5; knockbackRes = 0.2; scale = 0.95f; preferredRange = 6f; idleWeaponR = idle;
+    }
+    /** Heart Orbs: 4 make +1 heart (max HP); Weapon upgrades: 3 levels from strong foes, each +15% damage */
+    @Override public void onKill(SlayerEntity e, LivingEntity v) {
+        if (Prog.strong(v)) { Prog.piece(e, "ew_orb", 4, 0.08, "Heart Orb", 0xff5a70); if (Prog.get(e, "ew_lv") < 3 && Prog.add(e, "ew_kills", 1) % 4 == 0) { Prog.add(e, "ew_lv", 1); Prog.growDmg(e, 0.15f); Prog.say(e, "Weapon upgrade! Level " + (1 + Prog.get(e, "ew_lv")), 0xffd060); } }
+        super.onKill(e, v);
     }
     @Override public float modifyDamage(SlayerEntity e, net.minecraft.world.damagesource.DamageSource src, float amt) { return KU.defend(e, src, amt); }
     @Override public void idle(Pose p, SlayerEntity e, float age, float m) { p.rArmX = -0.3f + p.rArmX * 0.5f; p.rArmZ = 0.1f; p.rHandX = 0.5f; p.headX += 0.05f; }
@@ -62,6 +70,24 @@ public abstract class EastwardKits extends SlayerKit {
             out.add(AttackDef.of("flame_burst").range(1, 7).cd(120).weight(1).dur(36).weapon("gun")
                     .tick((e, t, n) -> { if (n >= 6 && n < 30) { Vec3 m = mz(e), d = aim(e, t, 0.05); for (int i = 1; i <= 5; i++) Fx.burst(L(e), ParticleTypes.FLAME, m.add(d.scale(i * 1.1)), 3, 0.25, 0.02); if (n % 4 == 0) for (LivingEntity f : Combat.cone(e, 6.5, 22)) { Combat.damage(e, f, 3); f.setSecondsOnFire(5); } } })
                     .anim(KU.gunAnim(new int[] {6, 30}, 36, 0, true)));
+            // Frying pan, held attack: wind up, then a heavy smash that cracks armour (the charge direction arrow in the original)
+            out.add(AttackDef.of("pan_charge_smash").range(0, 3.4f).cd(90).weight(2).dur(36).weapon("pan")
+                    .tick((e, t, n) -> { if (n < 18 && n % 4 == 0) Fx.dustBurst(L(e), 0xffe0a0, 1f, mz(e), 3, 0.3); if (n == 22) { slash(e, 85, -85, 30, 0xffe0a0); KU.melee(e, 3.4, 15, 1.4, 0.4, 0xffe0a0); Fx.ring(L(e), e.position().add(0, 0.2, 0), 2.6f, 0xffe0a0, 1.5f, 20); snd(e, SoundEvents.ANVIL_LAND, 0.8f, 1.2f); } })
+                    .anim((p, t, a) -> KU.strikePose(p, KU.remap(t, 22 / 36f), 2, 1.3f)));
+            // Cog Shooter (a Monkollywood prop): fires spinning cogs that ricochet
+            out.add(AttackDef.of("cog_shooter").range(3, 18).cd(70).weight(2).dur(26).weapon("gun")
+                    .tick((e, t, n) -> { if (n == 6 || n == 12) { Combat.shoot(e, COG, mz(e), aim(e, t, 0.05), 1.3, 6f); snd(e, SoundEvents.CROSSBOW_SHOOT, 0.8f, 1.6f); } })
+                    .anim(KU.gunAnim(new int[] {6, 12}, 26, 0, false)));
+            // Floater Bomb (a bomb in a balloon): drifts up and over, then drops
+            out.add(AttackDef.of("floater_bomb").range(4, 16).cd(110).weight(1).dur(30).weapon("bomb")
+                    .tick((e, t, n) -> { if (n == 8) { Combat.shoot(e, FLOATER, mz(e), aim(e, t, 0.02).add(0, 0.5, 0).normalize(), 0.45, 11f); snd(e, SoundEvents.SNOWBALL_THROW, 1f, 1.4f); } })
+                    .anim((p, t, a) -> throwAnim(p, t)));
+            // Remote Bomb: place it, then trigger it a moment later (square so it will not roll away)
+            out.add(AttackDef.of("remote_bomb").range(3, 12).cd(130).weight(1).dur(40).weapon("bomb")
+                    .tick((e, t, n) -> { if (n == 8) { Vec3 c = t != null ? t.position() : e.position().add(e.getViewVector(1f).scale(3)); var d = e.getPersistentData(); d.putDouble("ew_bx", c.x); d.putDouble("ew_by", c.y); d.putDouble("ew_bz", c.z); Fx.flash(L(e), c.add(0, 0.4, 0), FIRE, 0.7f); snd(e, SoundEvents.ANVIL_PLACE, 0.6f, 1.8f); }
+                        if (n >= 10 && n < 30 && n % 5 == 0) { var d = e.getPersistentData(); Fx.flash(L(e), new Vec3(d.getDouble("ew_bx"), d.getDouble("ew_by") + 0.4, d.getDouble("ew_bz")), 0xff4020, 0.5f); }
+                        if (n == 32) { var d = e.getPersistentData(); Vec3 c = new Vec3(d.getDouble("ew_bx"), d.getDouble("ew_by"), d.getDouble("ew_bz")); Fx.explosion(L(e), c.add(0, 0.5, 0), 2.6f); Combat.blast(e, c, 4.2f, 14, 1.2f, e); snd(e, SoundEvents.GENERIC_EXPLODE, 1f, 0.9f); } })
+                    .anim((p, t, a) -> throwAnim(p, Math.min(1f, t * 1.8f))));
             // cooking: a hot meal heals, and warms nearby friends
             out.add(AttackDef.of("cook_meal").range(0, 12).cd(700).weight(1).dur(40).noLos().when((e, t) -> e.getHealth() < e.getMaxHealth() * 0.65f).weapon("pan")
                     .tick((e, t, n) -> { if (n < 24 && n % 4 == 0) Fx.burst(L(e), ParticleTypes.CAMPFIRE_COSY_SMOKE, e.position().add(0, 1.5, 0), 2, 0.2, 0.02); if (n == 28) { for (LivingEntity f : e.level().getEntitiesOfClass(LivingEntity.class, e.getBoundingBox().inflate(7), x -> x == e || x instanceof net.minecraft.world.entity.player.Player || x instanceof SlayerEntity)) { f.heal(f.getMaxHealth() * 0.4f); f.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0)); } Fx.aura(L(e), e.position(), FIRE, 2f, 0.8f, 28); snd(e, SoundEvents.GENERIC_EAT, 1f, 1f); } })
@@ -99,6 +125,9 @@ public abstract class EastwardKits extends SlayerKit {
             out.add(AttackDef.of("energy_blast").range(4, 22).cd(120).weight(2).dur(44) // charged: gathers energy, then fires a piercing burst
                     .tick((e, t, n) -> { if (n < 26) Fx.dustBurst(L(e), PSI, 1f + n * 0.04f, mz(e), 3, 0.5 - n * 0.015); if (n == 28) { Combat.shoot(e, PSI_BLAST, mz(e), aim(e, t, 0), 1.6, 16f); Fx.ring(L(e), mz(e), 1.2f, PSI, 1.6f, 22); snd(e, SoundEvents.WARDEN_SONIC_BOOM, 0.7f, 1.8f); } })
                     .anim((p, t, a) -> { float c = ready(t, .15f, .85f), r = 2.4f * kick(t, 28 / 44f, .3f); p.rArmX = lerp(p.rArmX, -1.55f, c) - 0.3f * r; p.lArmX = lerp(p.lArmX, -1.55f, c) - 0.3f * r; p.rootZ += r; stance(p, c); }));
+            out.add(AttackDef.of("energy_ball").range(4, 20).cd(70).weight(2).dur(24) // Sam's first ability: a ball of energy that stuns what it touches
+                    .tick((e, t, n) -> { if (n == 8) { Combat.shoot(e, PSI_STUN, mz(e), aim(e, t, 0.01), 1.1, 7f); snd(e, SoundEvents.ALLAY_ITEM_GIVEN, 1f, 0.7f); } })
+                    .anim((p, t, a) -> { float c = ready(t, .25f, .85f); p.rArmX = lerp(p.rArmX, -1.55f, c); p.lArmX = lerp(p.lArmX, -1.55f, c); p.rootZ += 1.2f * kick(t, 8 / 24f, .3f); }));
             out.add(AttackDef.of("psi_barrier").range(0, 10).cd(300).weight(1).dur(30).noLos()
                     .tick((e, t, n) -> { if (n == 4) { e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 80, 3)); KU.parryWindow(e, 40); Fx.ring(L(e), e.position().add(0, 1, 0), 2.4f, PSI, 1.6f, 26); snd(e, SoundEvents.BEACON_ACTIVATE, 0.8f, 1.9f); } })
                     .anim((p, t, a) -> { float c = bump(win(t, .1f, .9f)); p.rArmX = -1.0f * c; p.lArmX = -1.0f * c; p.rArmZ = 0.6f * c; p.lArmZ = -0.6f * c; p.headX -= 0.2f * c; }));
