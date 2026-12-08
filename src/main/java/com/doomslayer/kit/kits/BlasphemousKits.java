@@ -45,7 +45,7 @@ public abstract class BlasphemousKits extends SlayerKit {
         var cur = e.currentAttack(); boolean flawless = e.level().getGameTime() - e.getPersistentData().getLong("bl_hurtAt") > 200 && cur != null && cur.id.startsWith("rapier");
         e.getPersistentData().putFloat("ds_tmpx", flawless ? 1.3f : 1f);
         if (Prog.get(e, "bl_bead") >= 4 && e.tickCount % 60 == 0) e.heal(1.5f);
-        if (e.tickCount % 300 == 0 && e.getHealth() < e.getMaxHealth() * 0.45f) { e.heal(e.getMaxHealth() * 0.35f); snd(e, SoundEvents.GENERIC_DRINK, 0.9f, 0.7f); Fx.dustBurst(KU.L(e), GOLD, 1f, e.position().add(0, 1.2, 0), 14, 0.4); }
+        if (e.tickCount % 100 == 0 && e.getHealth() < e.getMaxHealth() * 0.45f && ResourceFix.get(e, "flask") > 0) { ResourceFix.add(e, "flask", -1); e.heal(e.getMaxHealth() * 0.35f); snd(e, SoundEvents.GENERIC_DRINK, 0.9f, 0.7f); Fx.dustBurst(KU.L(e), GOLD, 1f, e.position().add(0, 1.2, 0), 14, 0.4); }
     }
     @Override public void onKill(SlayerEntity e, LivingEntity v) {
         if (Prog.strong(v) && Prog.get(e, "bl_bead") < 5 && e.getRandom().nextFloat() < (Prog.boss(v) ? 1f : 0.4f)) { // rosary beads (up to 5) found from tough foes, auto-equipped

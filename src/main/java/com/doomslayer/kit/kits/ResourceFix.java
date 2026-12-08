@@ -16,7 +16,7 @@ public final class ResourceFix {
     /** {max, initial, regenEveryTicks (0 = none), regenAmount} */
     private static final Map<String, int[]> RES = Map.ofEntries(
             ent("magic", 32, 32, 30, 1), ent("arrows", 30, 30, 40, 1), ent("bombs", 10, 10, 200, 1),
-            ent("fervour", 100, 30, 0, 0), ent("chron", 10, 10, 80, 1), ent("stasis", 3, 3, 400, 1), ent("cube", 5, 0, 0, 0),
+            ent("fervour", 100, 30, 0, 0), ent("flask", 3, 3, 0, 0), ent("chron", 10, 10, 80, 1), ent("stasis", 3, 3, 400, 1), ent("cube", 5, 0, 0, 0),
             ent("bullets", 200, 200, 25, 5), ent("shells", 20, 20, 160, 1), ent("rockets", 10, 10, 300, 1), ent("cells", 250, 250, 40, 10),
             ent("shield", 100, 100, 0, 0), ent("battery", 100, 100, 60, 1), ent("zonai", 12, 12, 60, 1), ent("fuel", 3, 2, 600, 1), ent("juice", 20, 20, 40, 1), ent("valor", 100, 0, 0, 0), ent("echo", 6, 6, 40, 1), ent("senergy", 100, 100, 30, 1), ent("musou", 100, 0, 0, 0), ent("plasma", 100, 100, 10, 4), ent("grabber", 100, 100, 10, 3), ent("stamina", 100, 100, 10, 6), ent("tools", 6, 6, 600, 1));
     private static Map.Entry<String, int[]> ent(String k, int max, int init, int every, int amt) { return Map.entry(k, new int[] {max, init, every, amt}); }
@@ -219,7 +219,7 @@ public final class ResourceFix {
     public static void kill(SlayerKit kit, SlayerEntity e, LivingEntity v) {
         String n = kit.getClass().getSimpleName();
         if (kit instanceof ZeldaKits) { add(e, "magic", 4); add(e, "arrows", 3); add(e, "bombs", 1); if (Prog.strong(v)) for (String w : new String[] {"spear", "greatsword", "axe", "club"}) e.getPersistentData().putInt("rs_dur_" + w, Math.min(30, dur(e, w) + 8)); }
-        if (n.startsWith("Blasphemous")) add(e, "fervour", 8);
+        if (n.startsWith("Blasphemous")) { add(e, "fervour", 8); if (Prog.strong(v)) add(e, "flask", 1); }
         if (n.equals("HaloInfiniteChief")) { add(e, "valor", Prog.strong(v) ? 25 : 6); }
         if (isDoom(n)) { boolean big = Prog.strong(v); add(e, "bullets", big ? 40 : 15); add(e, "shells", big ? 4 : 1); add(e, "rockets", big ? 2 : 0); add(e, "cells", big ? 60 : 15); }
         if (isHev(n)) add(e, "battery", 10);
