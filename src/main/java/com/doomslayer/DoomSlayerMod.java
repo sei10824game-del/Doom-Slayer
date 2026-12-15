@@ -48,10 +48,13 @@ public class DoomSlayerMod {
                 @Override public Component getName(ItemStack s) { return Component.literal(k.name + " (" + k.game + ") Spawn Egg"); }
             });
         }
+        for (String[] w : com.doomslayer.item.WeaponData.ALL) ITEMS.register("weapon_" + w[0], () -> new com.doomslayer.item.WeaponItem(w[0], w[1], w[2], Integer.parseInt(w[3])));
         ProjStyle.nameAll(Kits.ALL.stream().<Class<?>>map(Object::getClass).toList());
         TABS.register("slayers", () -> CreativeModeTab.builder().title(Component.literal("Doom Slayer"))
                 .icon(() -> new ItemStack(Items.NETHERITE_SWORD))
-                .displayItems((p, out) -> ITEMS.getEntries().forEach(i -> out.accept(i.get()))).build());
+                .displayItems((p, out) -> ITEMS.getEntries().forEach(i -> { if (!(i.get() instanceof com.doomslayer.item.WeaponItem)) out.accept(i.get()); })).build());
+        TABS.register("weapons", () -> CreativeModeTab.builder().title(Component.literal("Doom Slayer Weapons")).icon(() -> new ItemStack(Items.DIAMOND_SWORD))
+                .displayItems((p, out) -> ITEMS.getEntries().forEach(i -> { if (i.get() instanceof com.doomslayer.item.WeaponItem) out.accept(i.get()); })).build());
     }
 
     public DoomSlayerMod() {
