@@ -218,8 +218,15 @@ public class SlayerEntity extends PathfinderMob {
     @Override public boolean isAlliedTo(Entity o) { return o instanceof Player || (o instanceof SlayerEntity s && !rival(this, s)) || super.isAlliedTo(o); }
     @Override public boolean canAttack(LivingEntity t) { return t != null && !(t instanceof Player) && (!(t instanceof SlayerEntity s) || rival(this, s)) && super.canAttack(t); }
 
-    @Override
-    public void die(DamageSource src) {
+    /** 25%: drops one of the weapons this protagonist uses as a player weapon item */
+    @Override protected void dropCustomDeathLoot(DamageSource src, int looting, boolean recentlyHit) {
+        super.dropCustomDeathLoot(src, looting, recentlyHit);
+        if (random.nextFloat() > 0.25f + 0.05f * looting) return;
+        java.util.List<net.minecraft.world.item.Item> ws = new java.util.ArrayList<>();
+        for (var a : kit.attacks()) for (String w : new String[] {a.weaponR, a.weaponL}) if (w != null) { var it = net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(new net.minecraft.resources.ResourceLocation(com.doomslayer.DoomSlayerMod.MODID, "weapon_" + w)); if (it != null && it != net.minecraft.world.item.Items.AIR && !ws.contains(it)) ws.add(it); }
+        if (!ws.isEmpty()) spawnAtLocation(new net.minecraft.world.item.ItemStack(ws.get(random.nextInt(ws.size()))));
+    }
+    @Override public void die(DamageSource src) {
         if (!level().isClientSide && kit.preventDeath(this)) { // revival: pillar of light, big aura, ground ring, and the rise-up pose on clients
             if (level() instanceof net.minecraft.server.level.ServerLevel sl) {
                 net.minecraft.world.phys.Vec3 p0 = position();
