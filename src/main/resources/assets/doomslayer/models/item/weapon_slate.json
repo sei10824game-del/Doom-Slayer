@@ -1,1 +1,1 @@
-{"parent": "minecraft:item/generated", "textures": {"layer0": "doomslayer:item/weapon/slate"}}
+{"parent": "doomslayer:item/weapon_base_item", "textures": {"layer0": "doomslayer:item/weapon/slate"}}

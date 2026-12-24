@@ -143,7 +143,7 @@ public class WeaponItem extends Item {
     private static void snd(ServerLevel l, Player p, SoundEvent s, float v, float pitch) { l.playSound(null, p.getX(), p.getEyeY(), p.getZ(), s, SoundSource.PLAYERS, v, pitch * (0.95f + l.random.nextFloat() * 0.1f)); }
     private static Vec3 muzzle(Player p) {
         Vec3 look = p.getLookAngle(), right = new Vec3(-look.z, 0, look.x); right = right.lengthSqr() < 1e-6 ? Vec3.ZERO : right.normalize();
-        return p.getEyePosition().add(look.scale(1.1)).add(right.scale(p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 0.32 : -0.32)).add(0, -0.26, 0);
+        return p.getEyePosition().add(look.scale(1.1)).add(right.scale(p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 0.46 : -0.46)).add(0, -0.3, 0);
     }
     private static Vec3 jitter(Player p, Vec3 d, double s) { var r = p.getRandom(); return s <= 0 ? d : d.add(r.nextGaussian() * s * 0.6, r.nextGaussian() * s * 0.6, r.nextGaussian() * s * 0.6).normalize(); }
 

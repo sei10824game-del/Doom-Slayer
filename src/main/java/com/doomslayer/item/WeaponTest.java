@@ -37,7 +37,7 @@ public final class WeaponTest {
     public static void run(ServerLevel l, List<String> fails) {
         BlockPos sp = l.getSharedSpawnPos(); Vec3 o = new Vec3(sp.getX() + 0.5, Y, sp.getZ() + 0.5);
         for (int x = -6; x <= 6; x++) for (int z = -6; z <= 60; z++) l.setBlock(new BlockPos(sp.getX() + x, Y - 1, sp.getZ() + z), Blocks.STONE.defaultBlockState(), 2);
-        try { weapons(l, o, fails); attacks(l, o); drops(l, o, fails); } finally { clean(l); for (int x = -6; x <= 6; x++) for (int z = -6; z <= 60; z++) l.setBlock(new BlockPos(sp.getX() + x, Y - 1, sp.getZ() + z), Blocks.AIR.defaultBlockState(), 2); }
+        try { weapons(l, o, fails); attacks(l, o, fails); drops(l, o, fails); } finally { clean(l); for (int x = -6; x <= 6; x++) for (int z = -6; z <= 60; z++) l.setBlock(new BlockPos(sp.getX() + x, Y - 1, sp.getZ() + z), Blocks.AIR.defaultBlockState(), 2); }
     }
 
     private static void weapons(ServerLevel l, Vec3 o, List<String> fails) {
@@ -68,17 +68,18 @@ public final class WeaponTest {
         p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY); System.out.println("SELFTEST WEAPONS " + n + " sustained-dps outliers:" + dps);
     }
 
-    /** report (not a failure): attacks that never touch a target standing at their own preferred distance, and each kit's damage output */
-    private static void attacks(ServerLevel l, Vec3 o) {
+    /** each kit's damage output, plus a report (not a failure) of attacks that never touch a target standing at their own preferred distance */
+    private static void attacks(ServerLevel l, Vec3 o, List<String> fails) {
         for (var kit : Kits.ALL) {
             StringBuilder none = new StringBuilder(); double sum = 0, w = 0; String top = ""; float best = 0;
             for (var d : kit.attacks()) {
                 clean(l); SlayerEntity e = DoomSlayerMod.TYPES.get(kit).get().create(l); e.moveTo(o.x, o.y, o.z, 0, 0); l.addFreshEntity(e); double dist = d.maxRange <= 5 ? Math.max(1.6, d.maxRange * 0.7) : Math.min(d.maxRange * 0.6, Math.max(d.minRange + 1, 7)); Zombie z = dummy(l, o.add(0, 0, dist));
                 try { e.setTarget(z); e.setOnGround(true); e.forceStart(d, z); for (int i = 0; i < d.duration + 60; i++) { e.tick(); if (i == d.duration) e.interruptAttack(); fly(l, 1); if (z.getHealth() <= 0) break; } } catch (Throwable t) { continue; }
                 float dealt = 1024 - z.getHealth(); boolean effect = !z.getActiveEffects().isEmpty() || !e.getActiveEffects().isEmpty();
-                if (dealt <= 0) none.append(' ').append(d.id).append(effect ? "(effect)" : ""); else { sum += dealt * d.weight / Math.max(1, d.duration + d.cooldown * 0.25); w += d.weight; if (dealt > best) { best = dealt; top = d.id; } }
+                if (dealt <= 0) none.append(' ').append(d.id).append(effect ? "(effect)" : ""); else if (d.maxHealthFrac > 1 && dealt < 400) { sum += dealt * d.weight / Math.max(1, d.duration + d.cooldown * 0.25); w += d.weight; if (dealt > best) { best = dealt; top = d.id; } }
             }
-            System.out.println("SELFTEST KIT " + kit.id + " dps~" + Math.round(sum / Math.max(1, w) * 20 * 10) / 10.0 + " top=" + top + ":" + Math.round(best) + " nodmg:" + none);
+            double dps = sum / Math.max(1, w) * 20; if (dps < 9 || dps > 48) fails.add(kit.id + " damage output " + Math.round(dps) + " is far outside the 15-32 band (see kit/Balance.java)");
+            System.out.println("SELFTEST KIT " + kit.id + " hp=" + Math.round(kit.maxHealth) + " dps~" + Math.round(sum / Math.max(1, w) * 20 * 10) / 10.0 + " top=" + top + ":" + Math.round(best) + " nodmg:" + none);
         }
     }
 

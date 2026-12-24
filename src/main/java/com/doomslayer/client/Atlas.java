@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shelf-packed procedural texture. Rig#box allocates here; bake() paints every box with its Mat. */
+/** Shelf-packed procedural texture. Rig#box allocates here; bake() paints every box with its Mat (base colour at Mat.Img.S texels per model pixel, emissive at 1). */
 public class Atlas {
     public static final int SIZE = 256;
     private record Box(Mat m, int u, int v, int w, int h, int d) {}
@@ -13,6 +13,9 @@ public class Atlas {
 
     /** rows of the 256 px atlas consumed so far (for diagnostics) */
     public int usedRows() { return cy + rowH; }
+
+    /** texture height in model pixels: only the rows in use, rounded up */
+    public int height() { return Math.max(16, (usedRows() + 15) / 16 * 16); }
 
     /** @return {u,v} texOffs for a w*h*d cuboid */
     public int[] alloc(Mat m, int w, int h, int d) {
@@ -25,7 +28,7 @@ public class Atlas {
     }
 
     public NativeImage[] bake() {
-        Mat.Img g = new Mat.Img(SIZE);
+        final int H = height(), S = Mat.Img.S; Mat.Img g = new Mat.Img(SIZE, H);
         for (Box b : boxes) {
             int u = b.u, v = b.v, w = b.w, h = b.h, d = b.d;
             b.m.paintFace(g, u + d, v, w, d, Mat.Face.TOP);
@@ -35,11 +38,9 @@ public class Atlas {
             b.m.paintFace(g, u + d + w, v + d, d, h, Mat.Face.LEFT);
             b.m.paintFace(g, u + 2 * d + w, v + d, w, h, Mat.Face.BACK);
         }
-        NativeImage base = new NativeImage(SIZE, SIZE, true), glow = new NativeImage(SIZE, SIZE, true);
-        for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) {
-            base.setPixelRGBA(x, y, abgr(g.base[y * SIZE + x]));
-            glow.setPixelRGBA(x, y, abgr(g.glow[y * SIZE + x]));
-        }
+        NativeImage base = new NativeImage(SIZE * S, H * S, true), glow = new NativeImage(SIZE, H, true);
+        for (int y = 0; y < H * S; y++) for (int x = 0; x < SIZE * S; x++) base.setPixelRGBA(x, y, abgr(g.base[y * SIZE * S + x]));
+        for (int y = 0; y < H; y++) for (int x = 0; x < SIZE; x++) glow.setPixelRGBA(x, y, abgr(g.glow[y * SIZE + x]));
         return new NativeImage[]{base, glow};
     }
     private static int abgr(int argb) {

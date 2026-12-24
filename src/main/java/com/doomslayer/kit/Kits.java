@@ -86,4 +86,5 @@ public final class Kits {
             new EastwardKits.John(),
             new EastwardKits.Sam()
     );
+    static { ALL.forEach(Balance::apply); }
 }

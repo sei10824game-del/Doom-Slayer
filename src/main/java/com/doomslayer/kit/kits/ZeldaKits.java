@@ -188,7 +188,7 @@ public abstract class ZeldaKits extends SlayerKit {
     AttackDef proj(String id, String w, double min, double max, int cd, int dur, int fire, int count, double spread, ProjStyle st, double speed, float dmg, K k, net.minecraft.sounds.SoundEvent s, float pitch) {
         return base(id, w, min, max, cd, dur, 3).tick((e, t, n) -> {
             if (n == fire) {
-                Vec3 d = aim(e, t, 0);
+                Vec3 d = aim(e, t, 0); if (st.gravity > 0 && t != null) d = d.add(0, 0.5 * st.gravity * e.distanceTo(t) / (speed * speed), 0); // lob it so the drop lands on the target
                 for (int i = 0; i < count; i++) { double off = count == 1 ? 0 : (i - (count - 1) / 2.0) * spread; Combat.shoot(e, st, mz(e), new Vec3(d.x - d.z * off, d.y, d.z + d.x * off).normalize(), speed, dmg); }
                 snd(e, s, 0.9f, pitch);
             }

@@ -152,14 +152,16 @@ if __name__ == "__main__":
     for d, pre in (("textures/item/weapon", ""), ("models/item", "weapon_")):
         for f in os.listdir(f"{R}/{d}"):
             if f.startswith(pre): os.remove(f"{R}/{d}/{f}")
-    gun = {"thirdperson_righthand": {"rotation": [0, 90, 0], "translation": [0, 2, 3], "scale": [.85, .85, .85]}, "firstperson_righthand": {"rotation": [0, 90, 0], "translation": [0, 3, 0], "scale": [.8, .8, .8]}}
+    gun = {"thirdperson_righthand": {"rotation": [0, 90, 0], "translation": [0, -0.5, 2.5], "scale": [.8, .8, .8]}, "firstperson_righthand": {"rotation": [0, 90, 0], "translation": [.6, 2.6, -1.5], "scale": [.58, .58, .58]}}
     gun["thirdperson_lefthand"] = dict(gun["thirdperson_righthand"]); gun["firstperson_lefthand"] = dict(gun["firstperson_righthand"])
+    item = {"firstperson_righthand": {"rotation": [0, -90, 25], "translation": [1.13, 3.2, 1.13], "scale": [.5, .5, .5]}, "firstperson_lefthand": {"rotation": [0, -90, 25], "translation": [1.13, 3.2, 1.13], "scale": [.5, .5, .5]}}
+    json.dump({"parent": "minecraft:item/generated", "display": item}, open(f"{R}/models/item/weapon_base_item.json", "w"))
     json.dump({"parent": "minecraft:item/generated", "display": gun}, open(f"{R}/models/item/weapon_base_gun.json", "w"))
     rows, en = [], {}
     for i in sorted(W):
         c = dict(zip(("icon", "mode", "dmg", "rate", "mag", "reload", "pellets", "spread", "range"), C[W[i]])); o = OVERRIDE.get(i, {}); assert set(o) <= set(c), i; c.update(o)
         icon(i, c["icon"]).save(f"{R}/textures/item/weapon/{i}.png")
-        parent = "minecraft:item/handheld" if c["icon"] in HANDHELD else "minecraft:item/generated" if c["icon"] in PLAIN or c["icon"] == "shield" else "doomslayer:item/weapon_base_gun"
+        parent = "minecraft:item/handheld" if c["icon"] in HANDHELD else "doomslayer:item/weapon_base_item" if c["icon"] in PLAIN or c["icon"] == "shield" else "doomslayer:item/weapon_base_gun"
         json.dump({"parent": parent, "textures": {"layer0": f"doomslayer:item/weapon/{i}"}}, open(f"{R}/models/item/weapon_{i}.json", "w"))
         t = tint(i, c["icon"]); en[f"item.doomslayer.weapon_{i}"] = title(i)
         rows.append(f'        new Spec("{i}", Mode.{c["mode"]}, 0x{t[0]:02x}{t[1]:02x}{t[2]:02x}, {c["dmg"]}f, {c["rate"]}, {c["mag"]}, {c["reload"]}, {c["pellets"]}, {c["spread"]}, {c["range"]})')

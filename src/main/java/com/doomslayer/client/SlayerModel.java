@@ -23,7 +23,11 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
         rArm = torso.getChild("rArm"); lArm = torso.getChild("lArm");
         rLeg = all.getChild("rLeg"); lLeg = all.getChild("lLeg");
         rHand = rArm.getChild("rHand"); lHand = lArm.getChild("lHand");
+        for (String w : baked.rig.weapons) { if (rHand.hasChild("w_" + w)) held.add(new Held(w, true, rHand.getChild("w_" + w))); if (lHand.hasChild("w_" + w)) held.add(new Held(w, false, lHand.getChild("w_" + w))); }
     }
+
+    private record Held(String name, boolean right, ModelPart part) {}
+    private final java.util.List<Held> held = new java.util.ArrayList<>();
 
     @Override public void prepareMobModel(SlayerEntity e, float limbSwing, float limbAmt, float partial) { this.partial = partial; }
 
@@ -91,7 +95,21 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
             p.rootPitch = 1.45f * k2 - 0.06f * bounce;
             if (t > 0.3f) { p.weaponR = null; p.weaponL = null; }
         }
+        blend(p, e, age, a);
         apply(p);
+    }
+
+    /** eases between attacks / stances instead of snapping, and lets the upper body trail behind turns and sudden stops */
+    private static void blend(Pose p, SlayerEntity e, float age, float moving) {
+        Object now = e.deathTime > 0 ? "death" : e.reviveAnim > 0 ? "revive" : e.currentAttack() != null ? e.currentAttack() : e.emoteAnim > 0 ? "emote" : "idle";
+        if (now != e.lastAnim) { e.fromJoints = e.lastAnim == null ? null : e.lastJoints; e.lastAnim = now; e.blendAt = age; }
+        float dt = Math.max(0, Math.min(3, age - e.lagAt)); e.lagAt = age;
+        float turn = net.minecraft.util.Mth.wrapDegrees(e.yBodyRot - e.yBodyRotO) * Keys.DEG, speed = (float) Math.sqrt((e.getX() - e.xo) * (e.getX() - e.xo) + (e.getZ() - e.zo) * (e.getZ() - e.zo)), f = 1 - (float) Math.exp(-dt * 0.35f);
+        e.lagY += (net.minecraft.util.Mth.clamp(turn * 1.3f, -0.4f, 0.4f) - e.lagY) * f; e.lagX += (Math.min(0.5f, speed) - e.lagX) * f;
+        if (e.deathTime == 0) { float brake = net.minecraft.util.Mth.clamp((e.lagX - speed) * 0.7f, -0.14f, 0.2f); p.bodyY -= e.lagY * 0.55f; p.headY += e.lagY * 0.35f; p.bodyZ += e.lagY * 0.18f; p.bodyX += brake; p.rArmX -= brake * 0.8f; p.lArmX -= brake * 0.8f; p.rArmZ += Math.abs(e.lagY) * 0.25f; p.lArmZ -= Math.abs(e.lagY) * 0.25f; }
+        float len = e.currentAttack() != null ? 2.5f : 5f, t = (age - e.blendAt) / len; // quick into an attack so hits stay in time, softer on the way out
+        if (e.fromJoints != null && t >= 0 && t < 1) p.blendFrom(e.fromJoints, Keys.smooth(t));
+        e.lastJoints = p.joints();
     }
 
     /** victory poses and taunts, one body language per character family (see SlayerEntity#emoteStyle) */
@@ -162,15 +180,9 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
         set(rArm, 0, 0, 0, p.rArmX, p.rArmY, p.rArmZ); set(lArm, 0, 0, 0, p.lArmX, p.lArmY, p.lArmZ);
         set(rLeg, 0, 0, 0, p.rLegX, p.rLegY, p.rLegZ); set(lLeg, 0, 0, 0, p.lLegX, p.lLegY, p.lLegZ);
         set(rHand, 0, 0, 0, p.rHandX, p.rHandY, p.rHandZ); set(lHand, 0, 0, 0, p.lHandX, p.lHandY, p.lHandZ);
-        for (String w : baked.rig.weapons) {
-            toggle(rHand, w, w.equals(p.weaponR)); toggle(lHand, w, w.equals(p.weaponL));
-        }
+        for (Held h : held) h.part.visible = h.name.equals(h.right ? p.weaponR : p.weaponL);
         pose.rArmX = p.rArmX; // minimal echo; kits needing more can read Pose through their own anim
     }
-    private static void toggle(ModelPart hand, String w, boolean on) {
-        if (hand.hasChild("w_" + w)) hand.getChild("w_" + w).visible = on;
-    }
-
     @Override
     public void renderToBuffer(PoseStack ps, VertexConsumer vc, int light, int overlay, float r, float g, float b, float a) {
         root.render(ps, vc, light, overlay, r, g, b, a);

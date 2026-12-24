@@ -36,6 +36,7 @@ public final class DevShots {
         if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
         var server = mc.getSingleplayerServer();
         if (world < 140) { world++; return; }
+        if (HOLD != null) { hold(mc, server); return; }
         switch (phase) {
             case 0 -> { new File(DIR).mkdirs(); for (SlayerKit k : Kits.ALL) if (ONLY == null || List.of(ONLY.split(",")).contains(k.id)) KITS.add(k); mc.options.hideGui = true; kitIdx = 0; phase = 1; }
             case 1 -> {
@@ -54,6 +55,28 @@ public final class DevShots {
                 if (cnt == -1) { server.execute(() -> { if (cur != null) cur.forceStart(d, null); }); cnt = Math.max(4, (int) (d.duration * 0.45f)) + 3; }
                 else if (--cnt == 0) { shot(mc, KITS.get(kitIdx).id + "_atk_" + d.id); atkStep++; cnt = -1; }
             }
+            default -> { }
+        }
+    }
+
+    /** DOOMSLAYER_HOLD=id,id: every listed weapon item in first person, first person while firing, and third person */
+    private static final String HOLD = System.getenv("DOOMSLAYER_HOLD");
+    private static void hold(Minecraft mc, net.minecraft.server.MinecraftServer server) {
+        String[] ids = HOLD.split(","); int step = cnt++ % 60, i = (cnt - 1) / 60; mc.options.hideGui = false; mc.options.pauseOnLostFocus = false;
+        if (i >= ids.length) { System.out.println("DEVSHOTS DONE " + ids.length); System.exit(0); }
+        var item = net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(new net.minecraft.resources.ResourceLocation(DoomSlayerMod.MODID, "weapon_" + ids[i]));
+        switch (step) {
+            case 0 -> { new File(DIR).mkdirs(); mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON); server.execute(() -> {
+                if (cur == null) { spawn(server, Kits.ALL.get(0)); cur.discard(); } ServerLevel l = server.overworld(); var pl = server.getPlayerList().getPlayers().get(0); pl.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); pl.setInvulnerable(true);
+                var sp = l.getSharedSpawnPos(); double y = l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sp.getX(), sp.getZ()); pl.teleportTo(l, sp.getX() + 0.5, y, sp.getZ() - 4, 0f, 4f);
+                pl.getInventory().selected = 0; pl.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket(0)); pl.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(item)); }); }
+            case 25 -> shot(mc, ids[i] + "_fp");
+            case 27, 30, 33, 36, 39, 45, 48 -> { mc.gameMode.useItem(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND); }
+            case 34 -> { shot(mc, ids[i] + "_fire"); if (mc.player.getMainHandItem().getItem() instanceof com.doomslayer.item.WeaponItem w) System.out.println("DEVSHOTS AMMO " + ids[i] + " " + w.ammo(mc.player.getMainHandItem()) + "/" + w.spec.mag()); }
+            case 38 -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+            case 42 -> { mc.player.setYRot(35); mc.player.yBodyRot = 35; mc.player.yHeadRot = 35; }
+            case 50 -> shot(mc, ids[i] + "_tp");
+            case 52 -> { mc.player.setYRot(0); mc.player.releaseUsingItem(); }
             default -> { }
         }
     }

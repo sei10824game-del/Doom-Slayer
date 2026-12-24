@@ -64,6 +64,8 @@ public class SlayerEntity extends PathfinderMob {
     private float lastHp = -1, healAcc;
     /** CLIENT: countdown of the rise-up animation after a revival */
     public int reviveAnim;
+    /** CLIENT: pose blending state (see SlayerModel#blend) */
+    public float[] lastJoints, fromJoints; public Object lastAnim; public float blendAt = -99, lagY, lagX, lagAt; 
     /** CLIENT: emote playback (0 victory, 1 taunt) */
     public int emoteAnim, emoteDur = 1, emoteKind;
     private int emoteCd, emoteTicks, deadWait; @Nullable private LivingEntity prevTarget;

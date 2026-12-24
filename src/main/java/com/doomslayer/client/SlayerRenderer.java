@@ -25,7 +25,9 @@ public class SlayerRenderer extends MobRenderer<SlayerEntity, SlayerModel> {
                 if (e.isInvisible()) return;
                 KitClient.ensureTextures(kit);
                 VertexConsumer vc = buf.getBuffer(RenderType.eyes(KitClient.get(kit).glowTex));
-                getParentModel().renderToBuffer(ps, vc, 0xF000F0, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+                // the emissive pass is additive on top of the lit base: keep it below full so colours do not burn out to white, with a slow pulse; flares while attacking, dies with its owner
+                float k = 0.5f + 0.08f * (float) Math.sin((e.tickCount + pt) * 0.11f + e.getId()) + (e.currentAttack() != null ? 0.14f : 0); if (e.deathTime > 0) k *= Math.max(0, 1 - (e.deathTime + pt) / 24f);
+                getParentModel().renderToBuffer(ps, vc, 0xF000F0, OverlayTexture.NO_OVERLAY, k, k, k, 1);
                 ghosts(ps, buf, light, e, pt);
             }
         });

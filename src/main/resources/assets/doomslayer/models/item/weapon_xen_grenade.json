@@ -1,1 +1,1 @@
-{"parent": "minecraft:item/generated", "textures": {"layer0": "doomslayer:item/weapon/xen_grenade"}}
+{"parent": "doomslayer:item/weapon_base_item", "textures": {"layer0": "doomslayer:item/weapon/xen_grenade"}}

@@ -23,4 +23,18 @@ public class Pose {
         bodyX -= recoil * 0.12f; headX += recoil * 0.05f;
         return this;
     }
+
+    private static final java.lang.reflect.Field[] CH = java.util.Arrays.stream(Pose.class.getFields()).filter(f -> f.getType() == float.class).toArray(java.lang.reflect.Field[]::new);
+    /** all joint channels, for blending */
+    public float[] joints() { float[] o = new float[CH.length]; try { for (int i = 0; i < o.length; i++) o[i] = CH[i].getFloat(this); } catch (IllegalAccessException ex) { throw new IllegalStateException(ex); } return o; }
+    /** move every joint from an older pose towards this one: k = 0 keeps the old pose, 1 the new. Rotations take the short way round, so a finished spin is not unwound. */
+    public void blendFrom(float[] old, float k) {
+        try {
+            for (int i = 0; i < CH.length; i++) {
+                String n = CH[i].getName(); float v = CH[i].getFloat(this), d = v - old[i];
+                if (!n.startsWith("bodyOff") && !n.equals("rootX") && !n.equals("rootY") && !n.equals("rootZ")) d -= Math.round(d / 6.2831855f) * 6.2831855f;
+                CH[i].setFloat(this, v - d * (1 - k));
+            }
+        } catch (IllegalAccessException ex) { throw new IllegalStateException(ex); }
+    }
 }
