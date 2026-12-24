@@ -1,1 +1,1 @@
-{"parent":"minecraft:item/generated","textures":{"layer0":"doomslayer:item/weapon/ppistol"}}
+{"parent": "doomslayer:item/weapon_base_gun", "textures": {"layer0": "doomslayer:item/weapon/ppistol"}}

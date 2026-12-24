@@ -1,1 +1,1 @@
-{"parent":"minecraft:item/handheld","textures":{"layer0":"doomslayer:item/weapon/gravity_hammer"}}
+{"parent": "minecraft:item/handheld", "textures": {"layer0": "doomslayer:item/weapon/gravity_hammer"}}

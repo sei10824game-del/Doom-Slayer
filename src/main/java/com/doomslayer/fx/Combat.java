@@ -78,6 +78,28 @@ public final class Combat {
         }
     }
 
+    // ---- owner-agnostic versions (slayer or player), used by projectiles and the player weapon items ----
+    public static boolean canHarm(@Nullable Entity owner, LivingEntity t) {
+        if (owner instanceof SlayerEntity s) return isFoe(s, t);
+        if (!(owner instanceof Player p) || t == p || !t.isAlive() || t.isSpectator() || t == p.getVehicle()) return false;
+        if (t instanceof Player o) return !o.isCreative() && p.canHarmPlayer(o);
+        return !(t instanceof TamableAnimal ta && ta.isTame());
+    }
+    public static boolean harm(@Nullable Entity owner, LivingEntity t, float amount) {
+        if (owner instanceof SlayerEntity s) return damage(s, t, amount);
+        if (!(owner instanceof Player p) || !canHarm(p, t)) return false;
+        t.invulnerableTime = 0; // bursts and pellets would otherwise be swallowed by the hit cooldown
+        return t.hurt(p.damageSources().playerAttack(p), amount);
+    }
+    public static void harmBlast(@Nullable Entity owner, Vec3 c, float radius, float dmg, float kb, @Nullable Entity skip) {
+        if (owner instanceof SlayerEntity s) { blast(s, c, radius, dmg, kb, skip); return; }
+        if (owner == null) return;
+        for (LivingEntity e : owner.level().getEntitiesOfClass(LivingEntity.class, new AABB(c, c).inflate(radius), e -> e != skip && canHarm(owner, e))) {
+            double d = e.position().add(0, e.getBbHeight() / 2, 0).distanceTo(c); if (d > radius + e.getBbWidth() / 2) continue;
+            double f = 1 - Math.min(1, d / (radius + 0.01)); harm(owner, e, (float) (dmg * (0.4 + 0.6 * f))); knock(e, c.add(0, -0.3, 0), kb * (0.4 + f), 0.25 + 0.3 * f);
+        }
+    }
+
     // ---- aiming / shooting ----
     /** point in front of the slayer at the gun: fwd along facing, side (+ = right), up */
     public static Vec3 muzzle(SlayerEntity s, double fwd, double side, double up) {

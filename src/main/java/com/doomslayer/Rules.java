@@ -27,8 +27,6 @@ public final class Rules {
     /** CI/dev hook: DOOMSLAYER_SELFTEST=1 runs the self-test right after the server starts, then stops it */
     @SubscribeEvent
     public static void started(net.minecraftforge.event.server.ServerStartedEvent ev) {
-        String wd = System.getenv("DOOMSLAYER_WEAPONDUMP");
-        if (wd != null) { java.util.Map<String, StringBuilder> m = new java.util.TreeMap<>(); for (var k : com.doomslayer.kit.Kits.ALL) for (var a : k.attacks()) for (String w : new String[] {a.weaponR, a.weaponL}) if (w != null) m.computeIfAbsent(w, x -> new StringBuilder()).append(k.id).append(':').append(a.id).append(':').append(a.maxRange).append(':').append(a.cooldown).append(' '); try { java.nio.file.Files.writeString(java.nio.file.Path.of(wd), m.entrySet().stream().map(en -> en.getKey() + "\t" + en.getValue()).collect(java.util.stream.Collectors.joining("\n"))); } catch (Exception ex) { ex.printStackTrace(); } ev.getServer().halt(false); return; }
         if (System.getenv("DOOMSLAYER_SELFTEST") == null) return;
         selftest(ev.getServer().createCommandSourceStack().withLevel(ev.getServer().overworld()));
         ev.getServer().halt(false);
@@ -86,13 +84,7 @@ public final class Rules {
                 if (ent instanceof com.doomslayer.entity.SlayerProjectile || ent == e || ent == z) ent.discard();
         }
         heavy.sort((a, b) -> (Integer) b[0] - (Integer) a[0]); for (int i = 0; i < Math.min(15, heavy.size()); i++) System.out.println("SELFTEST HEAVY " + heavy.get(i)[0] + " effect-entities per 10 ticks: " + heavy.get(i)[1]);
-        { // player weapon items: fire every one at a zombie with a fake player
-            var lv = src.getLevel(); var fp = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(lv); fp.setPos(0.5, lv.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, 0, 0) + 1, 0.5); fp.setXRot(0); fp.setYRot(0);
-            int w = 0; for (var it : net.minecraftforge.registries.ForgeRegistries.ITEMS.getValues()) if (it instanceof com.doomslayer.item.WeaponItem wi) {
-                try { var z = net.minecraft.world.entity.EntityType.ZOMBIE.create(lv); z.setPos(fp.getX(), fp.getY(), fp.getZ() + 4); lv.addFreshEntity(z); fp.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(wi)); fp.getCooldowns().removeCooldown(wi); wi.use(lv, fp, net.minecraft.world.InteractionHand.MAIN_HAND); z.discard(); w++; }
-                catch (Throwable t) { fails.add("weapon " + wi.wid + ": " + t); } }
-            System.out.println("SELFTEST WEAPONS " + w);
-        }
+        com.doomslayer.item.WeaponTest.run(l, fails);
         for (String s : fails) System.out.println("SELFTEST FAIL " + s);
         System.out.println("SELFTEST DONE kits=" + kits + " attacks=" + attacks + " fails=" + fails.size());
         int n = fails.size(); src.sendSuccess(() -> Component.literal("selftest: " + n + " failures (see log)"), false);

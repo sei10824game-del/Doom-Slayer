@@ -48,12 +48,13 @@ public class DoomSlayerMod {
                 @Override public Component getName(ItemStack s) { return Component.literal(k.name + " (" + k.game + ") Spawn Egg"); }
             });
         }
-        for (String[] w : com.doomslayer.item.WeaponData.ALL) ITEMS.register("weapon_" + w[0], () -> new com.doomslayer.item.WeaponItem(w[0], w[1], w[2], Integer.parseInt(w[3])));
+        for (var w : com.doomslayer.item.WeaponData.ALL) ITEMS.register("weapon_" + w.id(), () -> new com.doomslayer.item.WeaponItem(w));
+        com.doomslayer.item.WeaponItem.init();
         ProjStyle.nameAll(Kits.ALL.stream().<Class<?>>map(Object::getClass).toList());
-        TABS.register("slayers", () -> CreativeModeTab.builder().title(Component.literal("Doom Slayer"))
+        TABS.register("slayers", () -> CreativeModeTab.builder().title(Component.translatable("doomslayer.tab.slayers"))
                 .icon(() -> new ItemStack(Items.NETHERITE_SWORD))
                 .displayItems((p, out) -> ITEMS.getEntries().forEach(i -> { if (!(i.get() instanceof com.doomslayer.item.WeaponItem)) out.accept(i.get()); })).build());
-        TABS.register("weapons", () -> CreativeModeTab.builder().title(Component.literal("Doom Slayer Weapons")).icon(() -> new ItemStack(Items.DIAMOND_SWORD))
+        TABS.register("weapons", () -> CreativeModeTab.builder().title(Component.translatable("doomslayer.tab.weapons")).icon(() -> new ItemStack(net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(new net.minecraft.resources.ResourceLocation(MODID, "weapon_greatsword"))))
                 .displayItems((p, out) -> ITEMS.getEntries().forEach(i -> { if (i.get() instanceof com.doomslayer.item.WeaponItem) out.accept(i.get()); })).build());
     }
 

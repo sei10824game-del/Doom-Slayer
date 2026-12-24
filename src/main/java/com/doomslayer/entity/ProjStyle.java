@@ -115,7 +115,7 @@ public class ProjStyle {
             Fx.explosion(l, pos, s.explodeRadius);
             Fx.sound(l, pos, SoundEvents.GENERIC_EXPLODE, 1f, 1f);
         } else {
-            Fx.flash(l, pos, s.rgb, Math.max(0.4f, s.size * 1.6f));
+            Fx.flash(l, pos, p.tint() != 0 ? p.tint() : s.rgb, Math.max(0.4f, s.size * 1.6f));
         }
     }
 }

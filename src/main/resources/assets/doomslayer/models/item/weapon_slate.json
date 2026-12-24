@@ -1,1 +1,1 @@
-{"parent":"minecraft:item/handheld","textures":{"layer0":"doomslayer:item/weapon/slate"}}
+{"parent": "minecraft:item/generated", "textures": {"layer0": "doomslayer:item/weapon/slate"}}

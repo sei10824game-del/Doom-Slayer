@@ -50,6 +50,8 @@ public class SlayerProjectile extends Projectile {
 
     public ProjStyle style() { return ProjStyle.ALL.get(Math.min(entityData.get(STYLE), ProjStyle.ALL.size() - 1)); }
     public void setStyle(ProjStyle s) { entityData.set(STYLE, s.id); pierceLeft = s.pierce; }
+    /** per-shot colour / size on top of the style (0 = keep the style's) */
+    public void look(int tint, float size) { entityData.set(TINT, tint); entityData.set(SIZE, size); }
     @Override protected void defineSynchedData() { entityData.define(STYLE, 0); entityData.define(TINT, 0); entityData.define(SIZE, 0f); entityData.define(RAD, 1f); entityData.define(LIFE, 4); entityData.define(END, new org.joml.Vector3f()); }
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket() { return NetworkHooks.getEntitySpawningPacket(this); }
     @Override public void addAdditionalSaveData(CompoundTag t) { super.addAdditionalSaveData(t); t.putInt("S", entityData.get(STYLE)); }
@@ -57,8 +59,8 @@ public class SlayerProjectile extends Projectile {
 
     @Override
     protected boolean canHitEntity(Entity e) {
-        if (!(e instanceof LivingEntity le) || !(getOwner() instanceof SlayerEntity o)) return false;
-        return !hitIds.contains(e.getId()) && Combat.isFoe(o, le) && super.canHitEntity(e);
+        if (!(e instanceof LivingEntity le)) return false;
+        return !hitIds.contains(e.getId()) && Combat.canHarm(getOwner(), le) && super.canHitEntity(e);
     }
 
     @Override
@@ -72,9 +74,9 @@ public class SlayerProjectile extends Projectile {
             return;
         }
         Vec3 mv = getDeltaMovement();
-        if (!level().isClientSide && s.homing > 0 && getOwner() instanceof SlayerEntity o) {
+        if (!level().isClientSide && s.homing > 0 && getOwner() instanceof LivingEntity o) {
             LivingEntity best = null; double bd = 144;
-            for (LivingEntity t : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(12), x -> Combat.isFoe(o, x))) {
+            for (LivingEntity t : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(12), x -> Combat.canHarm(o, x) && (o instanceof SlayerEntity || x instanceof net.minecraft.world.entity.monster.Enemy))) {
                 double d = t.distanceToSqr(this); if (d < bd) { bd = d; best = t; }
             }
             if (best != null) {
@@ -88,7 +90,7 @@ public class SlayerProjectile extends Projectile {
         if (!level().isClientSide) {
             if (hit.getType() == HitResult.Type.ENTITY) {
                 Entity e = ((EntityHitResult) hit).getEntity(); hitIds.add(e.getId());
-                if (getOwner() instanceof SlayerEntity o && e instanceof LivingEntity le) Combat.damage(o, le, damage);
+                if (e instanceof LivingEntity le) Combat.harm(getOwner(), le, damage);
                 impact(hit.getLocation(), e);
                 if (pierceLeft-- > 0) { /* continue */ } else { discard(); return; }
             } else if (hit.getType() == HitResult.Type.BLOCK) {
@@ -112,7 +114,7 @@ public class SlayerProjectile extends Projectile {
     private void impact(Vec3 pos, Entity hit) {
         ProjStyle s = style();
         if (s.onHit != null) s.onHit.run(this, pos, hit); else ProjStyle.defaultImpact(this, pos, hit);
-        if (s.explodeRadius > 0 && getOwner() instanceof SlayerEntity o && level() instanceof ServerLevel)
-            Combat.blast(o, pos, s.explodeRadius, damage, s.explodeKb, hit);
+        if (s.explodeRadius > 0 && level() instanceof ServerLevel)
+            Combat.harmBlast(getOwner(), pos, s.explodeRadius, damage, s.explodeKb, hit);
     }
 }

@@ -79,6 +79,8 @@ public final class Fx {
     public static void aura(ServerLevel l, Vec3 feet, int rgb, float height, float width, int life) {
         com.doomslayer.entity.SlayerProjectile.visual(l, com.doomslayer.entity.ProjStyle.VIS_AURA, feet, Vec3.ZERO, rgb, height, life, null, width);
     }
+    /** colour mixed halfway to white */
+    public static int pale(int c) { return ((((c >> 16) & 255) + 255) / 2 << 16) | ((((c >> 8) & 255) + 255) / 2 << 8) | (((c & 255) + 255) / 2); }
     /** muzzle / impact flash */
     public static void flash(ServerLevel l, Vec3 p, int rgb, float size) {
         com.doomslayer.entity.SlayerProjectile.visual(l, com.doomslayer.entity.ProjStyle.VIS_FLASH, p, Vec3.ZERO, rgb, size, 4, null);
