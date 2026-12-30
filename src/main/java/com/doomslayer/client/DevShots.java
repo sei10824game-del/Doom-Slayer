@@ -1,6 +1,8 @@
 package com.doomslayer.client;
 
 import com.doomslayer.DoomSlayerMod;
+import com.doomslayer.anim.Keys;
+import com.doomslayer.anim.Pose;
 import com.doomslayer.entity.SlayerEntity;
 import com.doomslayer.kit.AttackDef;
 import com.doomslayer.kit.Kits;
@@ -10,7 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
@@ -24,6 +29,22 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = DoomSlayerMod.MODID, value = Dist.CLIENT)
 public final class DevShots {
     private DevShots() {}
+    public static void verifyFrames() {
+        GunRenderer.verifyFrames();
+        Pose right = new Pose(), left = new Pose();
+        LimbMotion.stride(right, 1, 1, 0, 1);
+        LimbMotion.stride(left, 1, 1, 0, -1);
+        if (!(right.rKnee > right.lKnee && right.rKnee == left.lKnee && left.rKnee == right.lKnee))
+            throw new IllegalStateException("Incorrect swing leg");
+        right.rootYaw = 179 * Keys.DEG;
+        left.rootYaw = -179 * Keys.DEG;
+        right.rootY = -5;
+        left.rootY = 3;
+        right.blendFrom(left, .5f);
+        if (!(Math.abs(Math.abs(right.rootYaw) - Keys.PI) < .0001f && right.rootY == -1 &&
+                Math.abs(right.rKnee - right.lKnee) < .0001f))
+            throw new IllegalStateException("Discontinuous animation blend");
+    }
     private static final String DIR = System.getenv("DOOMSLAYER_SHOTS"), ONLY = System.getenv("DOOMSLAYER_ONLY");
     private static int world, phase, kitIdx, cnt, atkStep; private static final List<SlayerKit> KITS = new ArrayList<>();
     private static final List<AttackDef> picks = new ArrayList<>();
@@ -31,7 +52,7 @@ public final class DevShots {
 
     @SubscribeEvent
     public static void onTick(TickEvent.ClientTickEvent ev) {
-        if (DIR == null || ev.phase != TickEvent.Phase.END) return;
+        if (DIR == null || ev.phase != TickEvent.Phase.END || net.minecraftforge.fml.loading.FMLEnvironment.production) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) return;
         var server = mc.getSingleplayerServer();
@@ -61,17 +82,46 @@ public final class DevShots {
 
     /** DOOMSLAYER_HOLD=id,id: every listed weapon item in first person, first person while firing, and third person */
     private static final String HOLD = System.getenv("DOOMSLAYER_HOLD");
+    private static final boolean SEQUENCE = System.getenv("DOOMSLAYER_SEQUENCE") != null;
+    private static final List<java.util.concurrent.CompletableFuture<Void>> WRITES = new ArrayList<>();
     private static void hold(Minecraft mc, net.minecraft.server.MinecraftServer server) {
-        String[] ids = HOLD.split(","); int step = cnt++ % 60, i = (cnt - 1) / 60; mc.options.hideGui = false; mc.options.pauseOnLostFocus = false;
-        if (i >= ids.length) { System.out.println("DEVSHOTS DONE " + ids.length); System.exit(0); }
+        int period = SEQUENCE ? 105 : 60;
+        String[] ids = HOLD.split(","); int step = cnt++ % period, i = (cnt - 1) / period; mc.options.hideGui = false; mc.options.pauseOnLostFocus = false;
+        if (i >= ids.length) {
+            WRITES.forEach(java.util.concurrent.CompletableFuture::join);
+            System.out.println("DEVSHOTS DONE " + ids.length);
+            System.exit(0);
+        }
+        if (SEQUENCE && step > 0) {
+            if (step >= 18 && step <= 36 && step % 3 == 0)
+                mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+            var stack = mc.player.getMainHandItem();
+            if (step == 45 && stack.getItem() instanceof com.doomslayer.item.WeaponItem w && w.ammo(stack) < w.spec.mag()) {
+                mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY));
+                mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+                mc.player.connection.send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY));
+            }
+            if (step >= 10) shot(mc, String.format(java.util.Locale.ROOT, "frame_%04d", i * (period - 10) + step - 10));
+            return;
+        }
         var item = net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(new net.minecraft.resources.ResourceLocation(DoomSlayerMod.MODID, "weapon_" + ids[i]));
         switch (step) {
             case 0 -> { new File(DIR).mkdirs(); mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON); server.execute(() -> {
                 if (cur == null) { spawn(server, Kits.ALL.get(0)); cur.discard(); } ServerLevel l = server.overworld(); var pl = server.getPlayerList().getPlayers().get(0); pl.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); pl.setInvulnerable(true);
-                var sp = l.getSharedSpawnPos(); double y = l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sp.getX(), sp.getZ()); pl.teleportTo(l, sp.getX() + 0.5, y, sp.getZ() - 4, 0f, 4f);
+                var sp = l.getSharedSpawnPos(); double y = l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sp.getX(), sp.getZ()); pl.teleportTo(l, sp.getX() + 0.5, y, sp.getZ() - 4, 0f, SEQUENCE ? .8f : 4f);
+                if (SEQUENCE && i == 0) {
+                    var dummy = net.minecraft.world.entity.EntityType.HUSK.create(l);
+                    dummy.moveTo(sp.getX() + .5, y, sp.getZ() + 2.5, 180, 0);
+                    dummy.setNoAi(true);
+                    dummy.setSilent(true);
+                    dummy.setHealth(12);
+                    dummy.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
+                    l.addFreshEntity(dummy);
+                }
                 pl.getInventory().selected = 0; pl.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket(0)); pl.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(item)); }); }
             case 25 -> shot(mc, ids[i] + "_fp");
             case 27, 30, 33, 36, 39, 45, 48 -> { mc.gameMode.useItem(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND); }
+            case 29 -> shot(mc, ids[i] + "_kick");
             case 34 -> { shot(mc, ids[i] + "_fire"); if (mc.player.getMainHandItem().getItem() instanceof com.doomslayer.item.WeaponItem w) System.out.println("DEVSHOTS AMMO " + ids[i] + " " + w.ammo(mc.player.getMainHandItem()) + "/" + w.spec.mag()); }
             case 38 -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
             case 42 -> { mc.player.setYRot(35); mc.player.yBodyRot = 35; mc.player.yHeadRot = 35; }
@@ -87,8 +137,34 @@ public final class DevShots {
         for (int dx = -7; dx <= 7; dx++) for (int dz = -9; dz <= 6; dz++) { l.setBlockAndUpdate(bp.set(sp.getX() + dx, by - 1, sp.getZ() + dz), net.minecraft.world.level.block.Blocks.SMOOTH_STONE.defaultBlockState()); for (int dy = 0; dy < 12; dy++) l.setBlockAndUpdate(bp.set(sp.getX() + dx, by + dy, sp.getZ() + dz), dz == 5 ? net.minecraft.world.level.block.Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState() : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()); }
         SlayerEntity e = DoomSlayerMod.TYPES.get(kit).get().create(l); e.moveTo(x, y, z, 0f, 0f); e.setNoAi(true); e.setSilent(true); e.setInvulnerable(true); l.addFreshEntity(e); cur = e;
         var pl = server.getPlayerList().getPlayers().get(0); pl.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
-        double dist = 2.7 + 1.1 * kit.scale; pl.teleportTo(l, x, y + 1.6, z - dist, 0f, 10f); // looking south (+z) at the model; the model faces the camera
+        if (SEQUENCE && HOLD != null) range(l, sp.getX(), by, sp.getZ());
+        double dist = System.getenv("DOOMSLAYER_FXDEMO") != null ? 4.5 : 1.0 + 1.85 * kit.scale;
+        float pitch = (float) Math.toDegrees(Math.atan2(1.74 - kit.scale, dist));
+        pl.teleportTo(l, x, y + .12, z - dist, 0f, pitch); // looking south (+z) at the model; the model faces the camera
         e.setYRot(180f); e.yBodyRot = 180f; e.yHeadRot = 180f; l.setDayTime(6000);
+    }
+
+    /** Only in the disposable screenshot world. Panel edges make camera motion easy to spot. */
+    private static void range(ServerLevel level, int x, int y, int z) {
+        level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT).set(false, level.getServer());
+        level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_ANNOUNCE_ADVANCEMENTS).set(false, level.getServer());
+        var firingLine = new net.minecraft.world.phys.AABB(x - 2, y, z - 4, x + 3, y + 3, z + 5);
+        for (var drop : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, firingLine)) drop.discard();
+        var pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int dx = -14; dx <= 14; dx++) {
+            int lane = Math.abs(dx), panel = Math.floorMod(dx + 3, 6);
+            for (int h = 0; h < 10; h++) {
+                var block = h == 0 || h == 4 ? Blocks.DEEPSLATE_TILES : Blocks.GRAY_CONCRETE;
+                if (panel == 0) block = h % 4 == 2 ? Blocks.SEA_LANTERN : Blocks.POLISHED_DEEPSLATE;
+                if (panel == 3 && (h == 1 || h == 2)) block = Blocks.TARGET;
+                if (h == 5 && panel > 0) block = panel % 2 == 0 ? Blocks.YELLOW_CONCRETE : Blocks.BLACK_CONCRETE;
+                level.setBlockAndUpdate(pos.set(x + dx, y + h, z + 5), block.defaultBlockState());
+            }
+            for (int dz = -7; dz <= 4; dz++) {
+                var floor = lane == 2 ? Blocks.YELLOW_CONCRETE : dz % 4 == 0 ? Blocks.DEEPSLATE_TILES : Blocks.POLISHED_ANDESITE;
+                level.setBlockAndUpdate(pos.set(x + dx, y - 1, z + dz), floor.defaultBlockState());
+            }
+        }
     }
 
     /** a row of every custom effect, for visual tuning */
@@ -109,6 +185,14 @@ public final class DevShots {
     }
 
     private static void shot(Minecraft mc, String name) {
-        mc.execute(() -> { try { var img = Screenshot.takeScreenshot(mc.getMainRenderTarget()); img.writeToFile(new File(DIR, name + ".png")); img.close(); } catch (Exception ex) { System.out.println("DEVSHOTS fail " + name + " " + ex); } });
+        var img = Screenshot.takeScreenshot(mc.getMainRenderTarget());
+        Runnable save = () -> {
+            try (img) { img.writeToFile(new File(DIR, name + ".png")); }
+            catch (java.io.IOException ex) { throw new java.io.UncheckedIOException(ex); }
+        };
+        if (SEQUENCE && HOLD != null) {
+            if (WRITES.size() >= 6) WRITES.remove(0).join();
+            WRITES.add(java.util.concurrent.CompletableFuture.runAsync(save, net.minecraft.Util.ioPool()));
+        } else save.run();
     }
 }

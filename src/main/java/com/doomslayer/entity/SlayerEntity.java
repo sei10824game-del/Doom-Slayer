@@ -65,7 +65,12 @@ public class SlayerEntity extends PathfinderMob {
     /** CLIENT: countdown of the rise-up animation after a revival */
     public int reviveAnim;
     /** CLIENT: pose blending state (see SlayerModel#blend) */
-    public float[] lastJoints, fromJoints; public Object lastAnim; public float blendAt = -99, lagY, lagX, lagAt; 
+    public com.doomslayer.anim.Pose lastPose, fromPose;
+    public Object lastAnim;
+    public float blendAt = -99, lagY, lagX, lagAt;
+    public int landedAt = -10;
+    public float landingSpeed;
+    private float fallSpeed;
     /** CLIENT: emote playback (0 victory, 1 taunt) */
     public int emoteAnim, emoteDur = 1, emoteKind;
     private int emoteCd, emoteTicks, deadWait; @Nullable private LivingEntity prevTarget;
@@ -106,6 +111,15 @@ public class SlayerEntity extends PathfinderMob {
     public void tick() {
         super.tick();
         if (level().isClientSide) {
+            if (!onGround() && !isInWaterOrBubble()) {
+                fallSpeed = Math.max(fallSpeed, (float) (yo - getY()));
+            } else {
+                if (onGround() && fallSpeed > .12f) {
+                    landedAt = tickCount;
+                    landingSpeed = Math.min(1f, fallSpeed * 2);
+                }
+                fallSpeed = 0;
+            }
             if (reviveAnim > 0) reviveAnim--;
             if (emoteAnim > 0) emoteAnim--;
             int a = entityData.get(ATK);
@@ -305,10 +319,13 @@ public class SlayerEntity extends PathfinderMob {
     @Override
     protected InteractionResult mobInteract(Player p, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND || level().isClientSide) return InteractionResult.sidedSuccess(level().isClientSide);
-        if (getOwnerId() == null) { setOwner(p.getUUID()); p.displayClientMessage(Component.literal(kit.name + " joins you."), true); }
+        if (getOwnerId() == null) {
+            setOwner(p.getUUID());
+            p.displayClientMessage(Component.translatable("doomslayer.ally.join", kit.name), true);
+        }
         else if (p.getUUID().equals(getOwnerId()) && p.isShiftKeyDown()) {
             entityData.set(STAY, !isStaying());
-            p.displayClientMessage(Component.literal(kit.name + (isStaying() ? ": hold position" : ": follow")), true);
+            p.displayClientMessage(Component.translatable(isStaying() ? "doomslayer.ally.stay" : "doomslayer.ally.follow", kit.name), true);
         }
         else if (p.getUUID().equals(getOwnerId())) { // manual retarget: next-nearest hostile around the owner
             LivingEntity cur = getTarget(), best = null; double bd = Double.MAX_VALUE;
@@ -316,7 +333,8 @@ public class SlayerEntity extends PathfinderMob {
                 double d = e.distanceToSqr(p); if (d < bd) { bd = d; best = e; }
             }
             setTarget(best); if (isAttacking()) interruptAttack();
-            p.displayClientMessage(Component.literal(kit.name + (best == null ? ": no other target" : ": target -> " + best.getName().getString())), true);
+            p.displayClientMessage(best == null ? Component.translatable("doomslayer.ally.clear", kit.name)
+                    : Component.translatable("doomslayer.ally.target", kit.name, best.getName()), true);
         }
         return InteractionResult.SUCCESS;
     }

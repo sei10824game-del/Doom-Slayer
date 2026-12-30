@@ -39,7 +39,7 @@ public final class KitClient {
     }
 
     /** uploaded with two mip levels, so the fine detail melts into the plain model pixels at a distance instead of shimmering (level 2 = one texel per model pixel, no bleeding between parts) */
-    private static final class Mipped extends net.minecraft.client.renderer.texture.AbstractTexture {
+    static final class Mipped extends net.minecraft.client.renderer.texture.AbstractTexture {
         Mipped(NativeImage img) {
             NativeImage[] lv = net.minecraft.client.renderer.texture.MipmapGenerator.generateMipLevels(new NativeImage[] {img}, 2);
             com.mojang.blaze3d.platform.TextureUtil.prepareImage(getId(), 2, img.getWidth(), img.getHeight());

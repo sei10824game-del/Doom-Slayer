@@ -21,6 +21,7 @@ public class Rig {
     public final Atlas atlas = new Atlas();
     public final PartDefinition root, all, torso, head, rArm, lArm, rLeg, lLeg, rHand, lHand;
     public final Set<String> weapons = new LinkedHashSet<>();
+    private final PartDefinition rElbow, lElbow, rKnee, lKnee;
     private int n;
 
     public Rig(MeshDefinition mesh) {
@@ -32,8 +33,12 @@ public class Rig {
         lArm = torso.addOrReplaceChild("lArm", CubeListBuilder.create(), PartPose.offset(6, -10, 0));
         rLeg = all.addOrReplaceChild("rLeg", CubeListBuilder.create(), PartPose.offset(-2, -12, 0));
         lLeg = all.addOrReplaceChild("lLeg", CubeListBuilder.create(), PartPose.offset(2, -12, 0));
-        rHand = rArm.addOrReplaceChild("rHand", CubeListBuilder.create(), PartPose.offsetAndRotation(0, 10, 0, 1.5708f, 0, 0));
-        lHand = lArm.addOrReplaceChild("lHand", CubeListBuilder.create(), PartPose.offsetAndRotation(0, 10, 0, 1.5708f, 0, 0));
+        rElbow = pivot(rArm, "elbow", 0, 5, 0, 0, 0, 0);
+        lElbow = pivot(lArm, "elbow", 0, 5, 0, 0, 0, 0);
+        rKnee = pivot(rLeg, "knee", 0, 6, 0, 0, 0, 0);
+        lKnee = pivot(lLeg, "knee", 0, 6, 0, 0, 0, 0);
+        rHand = rElbow.addOrReplaceChild("rHand", CubeListBuilder.create(), PartPose.offsetAndRotation(0, 5, 0, 1.5708f, 0, 0));
+        lHand = lElbow.addOrReplaceChild("lHand", CubeListBuilder.create(), PartPose.offsetAndRotation(0, 5, 0, 1.5708f, 0, 0));
     }
 
     /** Add a w*h*d box at (x,y,z) (min corner, local to parent) painted with m. Returns the created child part so you can animate it. */
@@ -41,12 +46,48 @@ public class Rig {
         return box(parent, m, x, y, z, w, h, d, 0f);
     }
     public PartDefinition box(PartDefinition parent, Mat m, float x, float y, float z, int w, int h, int d, float inflate) {
+        // Existing kits author limbs in one coordinate system. Split sleeves and trousers
+        // at the joint, keep small plates intact and move gauntlets/boots with the distal part.
+        PartDefinition lower = lower(parent);
+        if (lower != null) {
+            int joint = parent == rArm || parent == lArm ? 5 : 6;
+            int top = Math.round(joint - y);
+            if (top >= 2 && h - top >= 2 && h >= 6) {
+                rawBox(lower, m, x, y + top - joint, z, w, h - top, d, inflate);
+                // Recessed gasket covers the opening on the outside of a deep bend.
+                if (d >= 3 && w >= 3)
+                    rawBox(parent, Mat.of(Mat.mul(m.base, .58f)), x, joint - 1.5f, z, w, 3, d, inflate - .16f);
+                h = top;
+            } else if (y + h * .5f >= joint) {
+                parent = lower;
+                y -= joint;
+            }
+        }
+        return rawBox(parent, m, x, y, z, w, h, d, inflate);
+    }
+
+    private PartDefinition lower(PartDefinition part) {
+        if (part == rArm) return rElbow;
+        if (part == lArm) return lElbow;
+        if (part == rLeg) return rKnee;
+        if (part == lLeg) return lKnee;
+        return null;
+    }
+
+    private PartDefinition rawBox(PartDefinition parent, Mat m, float x, float y, float z, int w, int h, int d, float inflate) {
         int[] uv = atlas.alloc(m, w, h, d);
         return parent.addOrReplaceChild("b" + (n++), CubeListBuilder.create().texOffs(uv[0], uv[1])
                 .addBox(x, y, z, w, h, d, new CubeDeformation(inflate)), PartPose.ZERO);
     }
     /** Box inside a pivot group: creates group at pivot (px,py,pz) with rotation, box coords relative to pivot. Animatable via Pose.fx by kit code. */
     public PartDefinition pivot(PartDefinition parent, String name, float px, float py, float pz, float rx, float ry, float rz) {
+        // Some kits already have a shaped shin or an attachment below the elbow.
+        PartDefinition lower = lower(parent);
+        int joint = parent == rArm || parent == lArm ? 5 : 6;
+        if (lower != null && py >= joint - .5f) {
+            parent = lower;
+            py -= joint;
+        }
         return parent.addOrReplaceChild(name, CubeListBuilder.create(), PartPose.offsetAndRotation(px, py, pz, rx, ry, rz));
     }
     /** Standard humanoid: legs, torso, head, arms in the given materials. Add details on top with box(). */

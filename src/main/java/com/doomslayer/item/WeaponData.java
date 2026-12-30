@@ -4,8 +4,37 @@ package com.doomslayer.item;
 public final class WeaponData {
     private WeaponData() {}
     public enum Mode { BLADE, HEAVY, SAW, BULLET, RAIL, BEAM, BOLT, SEEK, BURST, ROCKET, NADE, NOVA, ARROW, DISC, FLAME, HOOK, GRAV, PUSH, FREEZE, STRIKE, HEAL, GUARD, BARRIER, CLOAK, SCAN }
+    public enum Frame { NONE, PISTOL, MAGNUM, SMG, RIFLE, PRECISION, MINIGUN, SHOTGUN, DOUBLEBARREL, SNIPER, RAIL, BEAM, PLASMA, PLASMAPISTOL, NEEDLER, CANNON, LAUNCHER, NADELAUNCHER, BIGCANNON, FLAME, HOOK, GRAV, FORCE }
     /** dmg per hit / pellet, rate = ticks between uses, mag 0 = no magazine */
-    public record Spec(String id, Mode mode, int tint, float dmg, int rate, int mag, int reload, int pellets, double spread, double range) {}
+    public record Spec(String id, Mode mode, int tint, float dmg, int rate, int mag, int reload, int pellets, double spread, double range) {
+        public Frame frame() {
+            return switch (id) {
+                case "glock", "gun", "m6", "m6g", "m9", "pistol", "sidekick", "usp" -> Frame.PISTOL;
+                case "deagle", "hand_cannon", "magnum", "python" -> Frame.MAGNUM;
+                case "mp5", "smg", "smg1", "smg_l" -> Frame.SMG;
+                case "ar", "ar2", "cycler", "har", "heavy_cannon", "ma37", "ma40", "ma5", "ma5b", "ma5c", "machinegun", "pulse", "rifle", "suppressor", "vk78" -> Frame.RIFLE;
+                case "br", "br55", "br75", "br85", "carbine", "dmr", "lightrifle" -> Frame.PRECISION;
+                case "chaingun", "m249", "minigun", "pulverizer", "turret" -> Frame.MINIGUN;
+                case "boltshot", "combat_shotgun", "cshotgun", "m90", "mangler", "mauler", "mauler_l", "scattershot", "shotgun", "spas12" -> Frame.SHOTGUN;
+                case "ssg", "sshotgun", "super_shotgun", "supershotgun" -> Frame.DOUBLEBARREL;
+                case "m40a1", "seeker", "sniper", "srs99" -> Frame.SNIPER;
+                case "beam", "beamrifle", "binary", "gauss", "railgun", "shock_rifle", "skewer", "splaser", "tau", "vortex" -> Frame.RAIL;
+                case "contact", "egon", "focus", "laser", "sentinel" -> Frame.BEAM;
+                case "accelerator", "bpr", "cutter", "hivehand", "plasma", "plasma_l", "plasma_rifle", "pr", "prifle", "prifle_l", "repeater", "roach", "shredder", "spiker", "static" -> Frame.PLASMA;
+                case "disruptor", "plasma_pistol", "pp", "ppistol", "ppistol_l", "pulse_pistol" -> Frame.PLASMAPISTOL;
+                case "needler", "needler_l" -> Frame.NEEDLER;
+                case "cball", "cindershot", "displacer", "fuelrod", "line", "ravager", "unmaker1", "unmaker2", "unmaker3" -> Frame.CANNON;
+                case "hydra", "incin", "missilepod", "rocket", "rocket_launcher", "rpg", "spnkr" -> Frame.LAUNCHER;
+                case "bruteshot", "chainshot", "gl", "zpg" -> Frame.NADELAUNCHER;
+                case "bfg" -> Frame.BIGCANNON;
+                case "flame", "flamer" -> Frame.FLAME;
+                case "barnacle", "grabber", "hook", "hookshot" -> Frame.HOOK;
+                case "gravgun", "gravgun_blue" -> Frame.GRAV;
+                case "force", "jar" -> Frame.FORCE;
+                default -> Frame.NONE;
+            };
+        }
+    }
     public static final Spec[] ALL = {
         new Spec("accelerator", Mode.BOLT, 0xf243a8, 4f, 4, 30, 45, 1, 0.02, 48),
         new Spec("ar", Mode.BULLET, 0x90f243, 3f, 3, 32, 40, 1, 0.025, 56),

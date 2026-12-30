@@ -42,7 +42,11 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
             if (premult) { int a = c >>> 24; c = a << 24 | (((c >> 16 & 255) * a / 255) << 16) | (((c >> 8 & 255) * a / 255) << 8) | ((c & 255) * a / 255); }
             img.setPixelRGBA(x, y, (c & 0xff00ff00) | ((c >> 16) & 0xff) | ((c & 0xff) << 16)); // ARGB -> ABGR
         }
-        return Minecraft.getInstance().getTextureManager().register("doomslayer_" + name, new DynamicTexture(img));
+        DynamicTexture texture = premult ? new DynamicTexture(img) {
+            // Smooth gradients even when the render type asks for nearest-neighbour sampling.
+            @Override public void setFilter(boolean blur, boolean mipmap) { super.setFilter(true, false); }
+        } : new DynamicTexture(img);
+        return Minecraft.getInstance().getTextureManager().register("doomslayer_" + name, texture);
     }
     private static int argb(int a, int rgb) { return Mth.clamp(a, 0, 255) << 24 | (rgb & 0xffffff); }
     private static int gray(int a, int v) { v = Mth.clamp(v, 0, 255); return argb(a, v << 16 | v << 8 | v); }
@@ -119,21 +123,32 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
     }
 
     // ---------- drawing helpers ----------
-    private static float[] rgb(int c) { return new float[] {((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f}; }
-    private static int mix(int a, int b, float t) {
-        float[] x = rgb(a), y = rgb(b);
-        return ((int) (255 * Mth.lerp(t, x[0], y[0])) << 16) | ((int) (255 * Mth.lerp(t, x[1], y[1])) << 8) | (int) (255 * Mth.lerp(t, x[2], y[2]));
+    private static int mix(int a, int b, float t) { return Mat.mix(a, b, t); }
+
+    private static void vertex(VertexConsumer vc, Matrix4f m, Matrix3f n, Vec3 p, float u, float v,
+                               float r, float g, float b, float alpha, int light) {
+        vc.vertex(m, (float) p.x, (float) p.y, (float) p.z).color(r, g, b, alpha)
+                .uv(u, v).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(n, 0, 1, 0).endVertex();
     }
-    private static void quad(VertexConsumer vc, PoseStack ps, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, int rgb, float a, int light, float u0, float v0, float u1, float v1) {
-        Matrix4f m = ps.last().pose(); Matrix3f n = ps.last().normal(); float[] c = rgb(rgb);
-        float[][] uv = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}}; Vec3[] p = {p0, p1, p2, p3};
-        for (int i = 0; i < 4; i++)
-            vc.vertex(m, (float) p[i].x, (float) p[i].y, (float) p[i].z).color(c[0], c[1], c[2], a).uv(uv[i][0], uv[i][1]).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(n, 0, 1, 0).endVertex();
+
+    private static void quad(VertexConsumer vc, PoseStack ps, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3,
+                             int rgb, float opacity, int light, float u0, float u1, boolean additive) {
+        if (opacity <= 0) return;
+        Matrix4f m = ps.last().pose();
+        Matrix3f n = ps.last().normal();
+        // ONE,ONE ignores vertex alpha. Fade the light itself, leaving standard alpha for smoke.
+        float a = Mth.clamp(opacity, 0, 1);
+        float k = (additive ? a : 1f) / 255f;
+        float r = (rgb >> 16 & 255) * k, g = (rgb >> 8 & 255) * k, b = (rgb & 255) * k;
+        vertex(vc, m, n, p0, u0, 1, r, g, b, a, light);
+        vertex(vc, m, n, p1, u1, 1, r, g, b, a, light);
+        vertex(vc, m, n, p2, u1, 0, r, g, b, a, light);
+        vertex(vc, m, n, p3, u0, 0, r, g, b, a, light);
     }
     /** quad centred at c spanned by half-vectors u (right) and v (up), flipped so it faces the camera */
     private static void sprite(VertexConsumer vc, PoseStack ps, Vec3 c, Vec3 u, Vec3 v, Vec3 toCam, int rgb, float a, int light) {
         if (u.cross(v).dot(toCam) < 0) v = v.scale(-1);
-        quad(vc, ps, c.subtract(u).subtract(v), c.add(u).subtract(v), c.add(u).add(v), c.subtract(u).add(v), rgb, a, light, 0, 0, 1, 1);
+        quad(vc, ps, c.subtract(u).subtract(v), c.add(u).subtract(v), c.add(u).add(v), c.subtract(u).add(v), rgb, a, light, 0, 1, true);
     }
     /** sprite whose long axis follows dir (world space) and still faces the camera */
     private static void oriented(VertexConsumer vc, PoseStack ps, Vec3 c, Vec3 dir, Vec3 toCam, double halfLen, double halfWid, double shift, int rgb, float a, int light) {
@@ -152,11 +167,19 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
         int col = p.tint() != 0 ? p.tint() : s.rgb;
         float baseSize = p.sizeOv() > 0 ? p.sizeOv() : s.size;
         float t = p.tickCount + pt, sz = baseSize * (1 + 0.07f * (float) Math.sin(t * 1.7f));
+        // Keep a heavy projectile's halo and arcs outside the camera's near plane on launch.
+        if (!s.visual) {
+            // A bolt's capsule extends up to 4.6 radii behind its centre.
+            float limit = s.resolved() == ProjStyle.Shape.BFG ? .26f : .16f;
+            sz = Math.min(sz, limit * (float) cam.distanceTo(ePos));
+        } else if (s.resolved() == ProjStyle.Shape.FLASH) {
+            baseSize = Math.min(baseSize, .16f * (float) cam.distanceTo(ePos));
+        }
         int hot = mix(col, 0xffffff, 0.7f), full = LightTexture.FULL_BRIGHT;
         ps.pushPose();
         if (s.visual && effect(p, s, ps, buf, ePos, toCam, col, baseSize, pt)) { ps.popPose(); return; }
-        ps.translate(0, 0, 0);
-        VertexConsumer add = buf.getBuffer(RenderType.eyes(GLOW));
+        // The buffer source may flush and reuse its builder on a texture change.
+        // Fetch the consumer at the start of each consecutive group of draws.
         trail(p, s, ps, buf, ePos, toCam, sz, col, hot);
         switch (s.resolved()) {
             case BOLT -> {
@@ -170,21 +193,23 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
                 oriented(cap, ps, Vec3.ZERO, vel, toCam, sz * 4.0, sz * 2.2, -sz * 0.6, col, 0.55f, full);
                 oriented(cap, ps, Vec3.ZERO, vel, toCam, sz * 3.0, sz * 1.3, 0, mix(col, 0xffffff, 0.35f), 0.95f, full);
                 oriented(cap, ps, Vec3.ZERO, vel, toCam, sz * 1.8, sz * 0.55, sz * 0.5, 0xffffff, 1f, full);
-                billboard(ps, add, sz * 2.4f, col, 0.45f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 2.4f, col, 0.45f, 0, full);
                 Vec3 d = vel.normalize(), a1 = d.cross(new Vec3(0, 1, 0)); if (a1.lengthSqr() < 1e-4) a1 = new Vec3(1, 0, 0); a1 = a1.normalize(); Vec3 a2 = d.cross(a1);
-                for (int i = 0; i < 3; i++) { double ang = t * 0.9 + i * 2.094, rad = sz * 1.3; Vec3 o = a1.scale(Math.cos(ang) * rad).add(a2.scale(Math.sin(ang) * rad)).add(d.scale(-sz * (i - 1) * 1.1)); ps.pushPose(); ps.translate(o.x, o.y, o.z); billboard(ps, add, sz * 0.5f, hot, 0.9f, 0, full); ps.popPose(); }
+                for (int i = 0; i < 3; i++) { double ang = t * 0.9 + i * 2.094, rad = sz * 1.3; Vec3 o = a1.scale(Math.cos(ang) * rad).add(a2.scale(Math.sin(ang) * rad)).add(d.scale(-sz * (i - 1) * 1.1)); ps.pushPose(); ps.translate(o.x, o.y, o.z); billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 0.5f, hot, 0.9f, 0, full); ps.popPose(); }
             }
             case NEEDLE -> { // glowing crystal shard
                 oriented(buf.getBuffer(RenderType.eyes(CAPSULE)), ps, Vec3.ZERO, vel, toCam, sz * 4.0, sz * 1.6, -sz * 0.5, col, 0.5f, full);
                 oriented(buf.getBuffer(RenderType.eyes(CRYSTAL)), ps, Vec3.ZERO, vel, toCam, sz * 3.4, sz * 1.1, 0, mix(col, 0xffffff, 0.5f), 1f, full);
-                billboard(ps, add, sz * 1.5f, col, 0.5f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.5f, col, 0.5f, 0, full);
             }
             case BFG -> { // huge green orb with orbiting lights and lightning tendrils
-                billboard(ps, add, sz * 2.4f, col, 0.3f, 0, full);
-                billboard(ps, add, sz * 1.5f, col, 0.8f, 0, full);
-                billboard(ps, add, sz * 0.8f, 0xffffff, 1f, 0, full);
-                spin(ps, buf.getBuffer(RenderType.eyes(STAR)), sz * 3.2f, mix(col, 0xffffff, 0.4f), t * 0.12f, full);
-                spin(ps, buf.getBuffer(RenderType.eyes(STAR)), sz * 2.4f, hot, -t * 0.2f, full);
+                VertexConsumer halo = buf.getBuffer(RenderType.eyes(GLOW));
+                billboard(ps, halo, sz * 2.1f, col, .23f, 0, full);
+                billboard(ps, halo, sz * 1.4f, col, .69f, 0, full);
+                billboard(ps, halo, sz * .63f, 0xffffff, .93f, 0, full);
+                VertexConsumer rays = buf.getBuffer(RenderType.eyes(STAR));
+                billboard(ps, rays, sz * 2, col, .72f, t * .12f, full);
+                billboard(ps, rays, sz * 1.45f, hot, .54f, -t * .2f, full);
                 java.util.Random rnd = new java.util.Random(p.getId() * 31L + (long) (t / 1.5f));
                 VertexConsumer g = buf.getBuffer(RenderType.eyes(CAPSULE));
                 for (int i = 0; i < 5; i++) {
@@ -199,11 +224,11 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
                     double wob = 0.25 * sz * rnd.nextGaussian();
                     oriented(cap, ps, new Vec3(wob, wob * 0.5, -wob), vel, toCam, sz * (2.6 - i * 0.5), sz * (1.5 - i * 0.35), -sz * 1.0, mix(col, 0xffe060, i / 2.5f), 0.7f, full);
                 }
-                billboard(ps, add, sz * 1.6f, 0xffb040, 0.6f, 0, full); billboard(ps, add, sz * 0.8f, 0xfff0a0, 1f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.6f, 0xffb040, 0.6f, 0, full); billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 0.8f, 0xfff0a0, 1f, 0, full);
             }
             case HEART -> {
                 float pulse = 1 + 0.15f * (float) Math.sin(t * 0.7f);
-                billboard(ps, add, sz * 1.9f, col, 0.4f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.9f, col, 0.4f, 0, full);
                 spin(ps, buf.getBuffer(RenderType.entityCutoutNoCull(HEART_T)), sz * 1.2f * pulse, mix(0xffffff, col, 0.7f), 0, full);
             }
             case DART -> {
@@ -217,22 +242,22 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
                 oriented(cap, ps, Vec3.ZERO, vel, toCam, sz * 3.2 * flick, sz * 1.1, -sz * 3.4, 0xff8a20, 0.9f, full);
                 oriented(cap, ps, Vec3.ZERO, vel, toCam, sz * 1.8 * flick, sz * 0.6, -sz * 2.5, 0xfff0a0, 1f, full);
                 oriented(buf.getBuffer(RenderType.entityCutoutNoCull(MISSILE)), ps, Vec3.ZERO, vel, toCam, sz * 2.6, sz * 0.66, 0, mix(0xffffff, col, 0.25f), 1f, light);
-                billboard(ps, add, sz * 1.4f, 0xff9a30, 0.5f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.4f, 0xff9a30, 0.5f, 0, full);
             }
             case GRENADE -> {
                 spin(ps, buf.getBuffer(RenderType.entityCutoutNoCull(GRENADE)), sz * 1.5f, mix(0xffffff, col, 0.6f), t * 0.45f, light);
-                if (((int) t / 4) % 2 == 0) billboard(ps, add, sz * 0.9f, 0xff2010, 0.8f, 0, full); // blinking fuse light
+                if (((int) t / 4) % 2 == 0) billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 0.9f, 0xff2010, 0.8f, 0, full); // blinking fuse light
             }
             case DISC -> {
                 spin(ps, buf.getBuffer(RenderType.entityCutoutNoCull(DISC)), sz * 1.5f, mix(0xffffff, col, 0.3f), t * 1.6f, light);
-                billboard(ps, add, sz * 1.9f, col, 0.35f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.9f, col, 0.35f, 0, full);
             }
             default -> { // ORB: halo, body, rotating star rays, white-hot core
-                billboard(ps, add, sz * 1.9f, col, 0.45f, 0, full);
-                billboard(ps, add, sz * 1.15f, col, 0.95f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.9f, col, 0.45f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 1.15f, col, 0.95f, 0, full);
                 spin(ps, buf.getBuffer(RenderType.eyes(STAR)), sz * 2.1f, mix(col, 0xffffff, 0.45f), t * 0.18f, full);
                 spin(ps, buf.getBuffer(RenderType.eyes(STAR)), sz * 1.5f, hot, -t * 0.31f + 0.8f, full);
-                billboard(ps, add, sz * 0.5f, 0xffffff, 1f, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), sz * 0.5f, 0xffffff, 1f, 0, full);
             }
         }
         ps.popPose();
@@ -256,7 +281,7 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
             }
             case FLASH -> {
                 float k = size * (1.3f - 0.6f * t);
-                spin(ps, buf.getBuffer(RenderType.eyes(STAR)), k * 2.2f, mix(col, 0xffffff, 0.5f), p.getId() * 1.7f + t * 2f, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(STAR)), k * 2.2f, mix(col, 0xffffff, 0.5f), fade, p.getId() * 1.7f + t * 2f, full);
                 billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), k * 1.3f, col, 0.9f * fade, 0, full);
                 billboard(ps, buf.getBuffer(RenderType.eyes(GLOW)), k * 0.55f, 0xffffff, fade, 0, full);
                 return true;
@@ -264,31 +289,42 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
             case BLAST -> { // cauliflower fireball: hot core, orange puffs bursting outward, grey smoke lingering
                 float grow = com.doomslayer.anim.Keys.outCubic(t), r = size * (0.45f + 0.9f * grow);
                 java.util.Random rnd = new java.util.Random(p.getId() * 7919L);
-                VertexConsumer add = buf.getBuffer(RenderType.eyes(GLOW)), smoke = buf.getBuffer(RenderType.entityTranslucent(GLOW_T));
+                VertexConsumer add = buf.getBuffer(RenderType.eyes(GLOW));
                 for (int i = 0; i < 7; i++) {
-                    Vec3 o = new Vec3(rnd.nextGaussian(), rnd.nextGaussian() * 0.6 + 0.2, rnd.nextGaussian()).scale(r * 0.55 * grow);
-                    ps.pushPose(); ps.translate(o.x, o.y, o.z);
-                    billboard(ps, add, r * (0.55f + 0.3f * rnd.nextFloat()), mix(col, 0xffd060, rnd.nextFloat() * 0.6f), 0.85f * fade, 0, full);
-                    if (t > 0.35f) billboard(ps, smoke, r * (0.7f + 0.4f * rnd.nextFloat()), 0x444444, 0.5f * (1 - t) * (t - 0.35f) * 3f, 0, full);
+                    Vec3 o = new Vec3(rnd.nextGaussian(), rnd.nextGaussian() * .6 + .2, rnd.nextGaussian()).scale(r * .55 * grow);
+                    ps.pushPose();
+                    ps.translate(o.x, o.y, o.z);
+                    billboard(ps, add, r * (.55f + .3f * rnd.nextFloat()), mix(col, 0xffd060, rnd.nextFloat() * .6f), .72f * fade, 0, full);
                     ps.popPose();
                 }
-                billboard(ps, add, r * 0.8f * (1 - t * t), 0xffffff, 1f - t, 0, full);
-                spin(ps, buf.getBuffer(RenderType.eyes(STAR)), r * 2.4f * (0.5f + t), mix(col, 0xffffff, 0.4f), t * 1.5f, full);
+                billboard(ps, add, r * .8f * fade, 0xffffff, 1 - t, 0, full);
+                billboard(ps, buf.getBuffer(RenderType.eyes(STAR)), r * 2.4f * (.5f + t), mix(col, 0xffffff, .4f), fade, t * 1.5f, full);
+                if (t > .35f) {
+                    VertexConsumer smoke = buf.getBuffer(RenderType.entityTranslucent(GLOW_T));
+                    for (int i = 0; i < 7; i++) {
+                        Vec3 o = new Vec3(rnd.nextGaussian(), rnd.nextGaussian() * .6 + t, rnd.nextGaussian()).scale(r * .55 * grow);
+                        ps.pushPose();
+                        ps.translate(o.x, o.y, o.z);
+                        spinRaw(ps, smoke, r * (.7f + .4f * rnd.nextFloat()), 0x444444, 0, 1.5f * (1 - t) * (t - .35f), full, false);
+                        ps.popPose();
+                    }
+                }
                 return true;
             }
             case PUFF -> { // N pseudo-random sprites per entity: glow puffs / rising smoke / spark streaks, deterministic per entity id
                 Vec3 sv = p.end(); int cnt = (int) sv.y; float spread = p.radius(), spd = (float) sv.x, tt = p.tickCount + pt;
                 java.util.Random rnd = new java.util.Random(p.getId() * 131L + 7);
                 boolean smoke = s == ProjStyle.VIS_PUFF_SMOKE, spark = s == ProjStyle.VIS_PUFF_SPARK;
-                VertexConsumer add = buf.getBuffer(RenderType.eyes(GLOW)), sm = buf.getBuffer(RenderType.entityTranslucent(GLOW_T)), cap = buf.getBuffer(RenderType.eyes(CAPSULE));
+                VertexConsumer puff = buf.getBuffer(smoke ? RenderType.entityTranslucent(GLOW_T)
+                        : RenderType.eyes(spark ? CAPSULE : GLOW));
                 for (int i = 0; i < cnt; i++) {
                     Vec3 dir = new Vec3(rnd.nextGaussian(), rnd.nextGaussian() * (smoke ? 0.5 : 1), rnd.nextGaussian()).normalize(); float rr = rnd.nextFloat(), k = 0.6f + rnd.nextFloat() * 0.8f;
                     double drift = Math.max(spd, 0.015) * tt * (spark ? 7 : 4) * k;
                     Vec3 pos = dir.scale(spread * rr).add(dir.scale(drift)); if (smoke) pos = pos.add(0, 0.025 * tt, 0); if (spark) pos = pos.add(0, -0.004 * tt * tt, 0);
                     ps.pushPose(); ps.translate(pos.x, pos.y, pos.z);
-                    if (spark) { Vec3 d = dir.add(0, -0.016 * tt, 0); oriented(cap, ps, Vec3.ZERO, d, toCam, size * 2.8 * (1 - t * 0.6), size * 0.9, 0, col, fade, full); }
-                    else if (smoke) billboard(ps, sm, size * (0.6f + 1.2f * t) * k, col, 0.5f * (1 - t) * Math.min(1, t * 6), 0, full);
-                    else { billboard(ps, add, size * (1f - 0.7f * t) * k, col, fade, 0, full); billboard(ps, add, size * 0.4f * (1f - t) * k, mix(col, 0xffffff, 0.7f), fade, 0, full); }
+                    if (spark) { Vec3 d = dir.add(0, -0.016 * tt, 0); oriented(puff, ps, Vec3.ZERO, d, toCam, size * 2.8 * (1 - t * 0.6), size * 0.9, 0, col, fade, full); }
+                    else if (smoke) spinRaw(ps, puff, size * (.6f + 1.2f * t) * k, col, 0, .5f * (1 - t) * Math.min(1, t * 6), full, false);
+                    else { billboard(ps, puff, size * (1f - 0.7f * t) * k, col, fade, 0, full); billboard(ps, puff, size * 0.4f * (1f - t) * k, mix(col, 0xffffff, 0.7f), fade, 0, full); }
                     ps.popPose();
                 }
                 return true;
@@ -311,19 +347,29 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
             }
             case AURA -> { // healing / revival: hoops climbing the body, motes on a helix, soft column of light
                 float h = size, w = p.radius(), tt = p.tickCount + pt, in = Math.min(1, t * 5);
-                VertexConsumer ring = buf.getBuffer(RenderType.eyes(RING)), glow = buf.getBuffer(RenderType.eyes(GLOW)), star = buf.getBuffer(RenderType.eyes(STAR));
+                VertexConsumer ring = buf.getBuffer(RenderType.eyes(RING));
                 for (int k = 0; k < 3; k++) {
                     float fr = (t * 1.6f + k / 3f) % 1f, rr = w * (1.15f - 0.35f * fr), al = (float) Math.sin(fr * Math.PI) * fade * in;
                     sprite(ring, ps, new Vec3(0, h * fr, 0), new Vec3(rr, 0, 0), new Vec3(0, 0, rr), toCam, col, 0.8f * al, full);
                 }
+                VertexConsumer glow = buf.getBuffer(RenderType.eyes(GLOW));
                 for (int i = 0; i < 12; i++) {
                     float fr = (i / 12f + t * 1.3f) % 1f; double ang = i * 0.9 + tt * 0.22; float al = (float) Math.sin(fr * Math.PI) * fade * in;
                     ps.pushPose(); ps.translate(Math.cos(ang) * w * 0.95, h * fr, Math.sin(ang) * w * 0.95);
                     billboard(ps, glow, 0.16f * (1 + 0.5f * (i % 3)), i % 2 == 0 ? col : hot, al, 0, full);
-                    if (i % 4 == 0) spin(ps, star, 0.3f, hot, tt * 0.3f + i, full);
+
                     ps.popPose();
                 }
                 Vec3 right = toCam.cross(new Vec3(0, 1, 0)); if (right.lengthSqr() > 1e-4) { right = right.normalize(); sprite(glow, ps, new Vec3(0, h * 0.55f, 0), right.scale(w * 1.5f), new Vec3(0, h * 0.8f, 0), toCam, col, 0.28f * fade * in, full); }
+                VertexConsumer star = buf.getBuffer(RenderType.eyes(STAR));
+                for (int i = 0; i < 12; i += 4) {
+                    float fr = (i / 12f + t * 1.3f) % 1f;
+                    double ang = i * .9 + tt * .22;
+                    ps.pushPose();
+                    ps.translate(Math.cos(ang) * w * .95, h * fr, Math.sin(ang) * w * .95);
+                    billboard(ps, star, .3f, hot, (float) Math.sin(fr * Math.PI) * fade * in, tt * .3f + i, full);
+                    ps.popPose();
+                }
                 return true;
             }
             case SLASH -> { // crescent sweep: the bright head races along the arc, the tail thins out and fades
@@ -352,12 +398,13 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
         }
     }
 
-    private void billboard(PoseStack ps, VertexConsumer vc, float r, int rgb, float a, float rot, int light) { spinRaw(ps, vc, r, rgb, rot, a, light); }
-    private void spin(PoseStack ps, VertexConsumer vc, float r, int rgb, float rot, int light) { spinRaw(ps, vc, r, rgb, rot, 1f, light); }
-    private void spinRaw(PoseStack ps, VertexConsumer vc, float r, int rgb, float rot, float a, int light) {
+    private void billboard(PoseStack ps, VertexConsumer vc, float r, int rgb, float a, float rot, int light) { spinRaw(ps, vc, r, rgb, rot, a, light, true); }
+    private void spin(PoseStack ps, VertexConsumer vc, float r, int rgb, float rot, int light) { spinRaw(ps, vc, r, rgb, rot, 1f, light, true); }
+    private void spinRaw(PoseStack ps, VertexConsumer vc, float r, int rgb, float rot, float a, int light, boolean additive) {
         ps.pushPose();
         ps.mulPose(entityRenderDispatcher.cameraOrientation()); ps.mulPose(Axis.ZP.rotation(rot));
-        quad(vc, ps, new Vec3(-r, -r, 0), new Vec3(r, -r, 0), new Vec3(r, r, 0), new Vec3(-r, r, 0), rgb, a, light, 0, 0, 1, 1);
+        // In 1.20.1 cameraOrientation rotates +Z towards the scene. Face -Z for culled additive quads.
+        quad(vc, ps, new Vec3(r, -r, 0), new Vec3(-r, -r, 0), new Vec3(-r, r, 0), new Vec3(r, r, 0), rgb, a, light, 0, 1, additive);
         ps.popPose();
     }
 
@@ -368,20 +415,35 @@ public class ProjectileRenderer extends EntityRenderer<SlayerProjectile> {
         boolean smoke = s.trail == ParticleTypes.SMOKE || s.trail == ParticleTypes.LARGE_SMOKE;
         boolean fire = s.trail == ParticleTypes.FLAME || s.trail == ParticleTypes.SMALL_FLAME;
         int c1 = fire ? mix(col, 0xff8020, 0.5f) : col;
-        VertexConsumer glow = buf.getBuffer(RenderType.eyes(CAPSULE)), sm = smoke ? buf.getBuffer(RenderType.entityTranslucent(CAPSULE_T)) : null;
+        for (int pass = 0; pass < (smoke ? 2 : 1); pass++) {
+            boolean additive = pass == 0;
+            var vc = buf.getBuffer(additive ? RenderType.eyes(CAPSULE) : RenderType.entityTranslucent(CAPSULE_T));
+            trailPass(ps, ePos, toCam, sz, hot, h, n, smoke, c1, vc, additive);
+        }
+    }
+    private static void trailPass(PoseStack ps, Vec3 ePos, Vec3 toCam, float sz, int hot, List<Vec3> h, int n,
+                                  boolean smoke, int c1, VertexConsumer glow, boolean additive) {
         float w0 = Math.max(0.03f, sz * (smoke ? 1.3f : 0.9f));
         for (int i = 0; i < n - 1; i++) {
             Vec3 a = h.get(i).subtract(ePos), b = (i == n - 2 ? ePos : h.get(i + 1)).subtract(ePos);
             Vec3 d = b.subtract(a); if (d.lengthSqr() < 1e-8) continue;
-            float ta = (i + 1f) / n, tb = (i + 2f) / n;
+            // A wide ribbon seen end-on projects to a hard diagonal slice through the orb.
+            float facing = Math.min(1, (float) toCam.cross(d).length() * 2 / (float) d.length());
+            float ta = (i + 1f) / n * facing, tb = (i + 2f) / n * facing;
+            if (!additive) {
+                ribbon(glow, ps, a, b, toCam, w0 * 1.6f * ta, w0 * 1.6f * tb, 0x777777, .45f * ta, LightTexture.FULL_BRIGHT, false);
+                continue;
+            }
             ribbon(glow, ps, a, b, toCam, w0 * ta, w0 * tb, c1, 0.75f * ta, LightTexture.FULL_BRIGHT);
             ribbon(glow, ps, a, b, toCam, w0 * 0.4f * ta, w0 * 0.4f * tb, hot, 0.9f * ta, LightTexture.FULL_BRIGHT);
-            if (sm != null) ribbon(sm, ps, a, b, toCam, w0 * 1.6f * ta, w0 * 1.6f * tb, 0x777777, 0.45f * ta, LightTexture.FULL_BRIGHT);
         }
     }
     private static void ribbon(VertexConsumer vc, PoseStack ps, Vec3 a, Vec3 b, Vec3 toCam, float wa, float wb, int rgb, float al, int light) {
+        ribbon(vc, ps, a, b, toCam, wa, wb, rgb, al, light, true);
+    }
+    private static void ribbon(VertexConsumer vc, PoseStack ps, Vec3 a, Vec3 b, Vec3 toCam, float wa, float wb, int rgb, float al, int light, boolean additive) {
         Vec3 d = b.subtract(a).normalize(), v = toCam.cross(d); if (v.lengthSqr() < 1e-6) return; v = v.normalize();
-        quad(vc, ps, a.subtract(v.scale(wa)), b.subtract(v.scale(wb)), b.add(v.scale(wb)), a.add(v.scale(wa)), rgb, al, light, 0.5f, 0, 0.5f, 1);
+        quad(vc, ps, a.subtract(v.scale(wa)), b.subtract(v.scale(wb)), b.add(v.scale(wb)), a.add(v.scale(wa)), rgb, al, light, .5f, .5f, additive);
     }
 
     @Override public ResourceLocation getTextureLocation(SlayerProjectile p) { init(); return GLOW; }

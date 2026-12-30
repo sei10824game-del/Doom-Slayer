@@ -72,7 +72,7 @@ public class WeaponItem extends Item {
 
     public boolean melee() { return spec.mode() == Mode.BLADE || spec.mode() == Mode.HEAVY || spec.mode() == Mode.SAW || spec.mode() == Mode.GUARD; }
     /** held and aimed like a gun (arm pose, own first-person transform, no swing) */
-    public boolean aimed() { return switch (spec.mode()) { case BULLET, RAIL, BEAM, BOLT, BURST, ROCKET, NOVA, FLAME, HOOK, GRAV, PUSH -> true; case NADE -> spec.mag() > 3; case SEEK -> spec.mag() > 5; default -> false; }; }
+    public boolean aimed() { return spec.frame() != WeaponData.Frame.NONE; }
     public int ammo(ItemStack st) { return st.hasTag() && st.getTag().contains("Ammo") ? st.getTag().getInt("Ammo") : spec.mag(); }
 
     // ---- item basics ----
@@ -131,19 +131,30 @@ public class WeaponItem extends Item {
         // a stored time far in the future can only come from another world's clock
         if ((now < d.getLong(NEXT) && d.getLong(NEXT) - now < 1200) || p.getCooldowns().isOnCooldown(this) || p.isSpectator() || !p.isAlive()) return;
         d.putLong(NEXT, now + spec.rate()); if (spec.rate() >= 10) p.getCooldowns().addCooldown(this, spec.rate());
-        fire(l, p);
+        fire(l, p, st == p.getOffhandItem());
+        if (aimed()) WeaponFeedback.send(p, st, false);
         if (spec.mag() > 0 && !p.getAbilities().instabuild) { int left = ammo(st) - 1; if (left <= 0) reload(l, p, st); else st.getOrCreateTag().putInt("Ammo", left); }
     }
     private void reload(ServerLevel l, Player p, ItemStack st) {
+        WeaponFeedback.send(p, st, true);
         st.getOrCreateTag().putInt("Ammo", spec.mag()); p.getCooldowns().addCooldown(this, spec.reload());
         snd(l, p, SoundEvents.IRON_TRAPDOOR_OPEN, 0.5f, 1.5f); p.displayClientMessage(Component.translatable("doomslayer.weapon.reloading").withStyle(ChatFormatting.GRAY), true);
     }
 
     // ---- behaviour ----
     private static void snd(ServerLevel l, Player p, SoundEvent s, float v, float pitch) { l.playSound(null, p.getX(), p.getEyeY(), p.getZ(), s, SoundSource.PLAYERS, v, pitch * (0.95f + l.random.nextFloat() * 0.1f)); }
-    private static Vec3 muzzle(Player p) {
-        Vec3 look = p.getLookAngle(), right = new Vec3(-look.z, 0, look.x); right = right.lengthSqr() < 1e-6 ? Vec3.ZERO : right.normalize();
-        return p.getEyePosition().add(look.scale(1.1)).add(right.scale(p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 0.46 : -0.46)).add(0, -0.3, 0);
+    private Vec3 muzzle(Player p, boolean offhand) {
+        Vec3 look = p.getLookAngle();
+        double yaw = Math.toRadians(p.getYRot());
+        Vec3 right = new Vec3(-Math.cos(yaw), 0, -Math.sin(yaw));
+        boolean isRight = (p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT) != offhand;
+        double side = switch (spec.frame()) {
+            case PISTOL, MAGNUM, PLASMAPISTOL -> .25;
+            case NONE -> .46;
+            default -> .17;
+        };
+        return p.getEyePosition().add(look.scale(1.1)).add(right.scale(isRight ? side : -side))
+                .add(right.cross(look).scale(-.7 * side));
     }
     private static Vec3 jitter(Player p, Vec3 d, double s) { var r = p.getRandom(); return s <= 0 ? d : d.add(r.nextGaussian() * s * 0.6, r.nextGaussian() * s * 0.6, r.nextGaussian() * s * 0.6).normalize(); }
 
@@ -174,8 +185,9 @@ public class WeaponItem extends Item {
     private Vec3 aim(Player p, Vec3 from) { Vec3 end = trace(p, p.getLookAngle(), spec.range(), 1, new ArrayList<>()); Vec3 d = end.subtract(from); return d.dot(p.getLookAngle()) < 0.6 ? p.getLookAngle() : d.normalize(); }
 
     /** one shot / swing / activation, without rate or ammo checks */
-    public void fire(ServerLevel l, Player p) {
-        Vec3 look = p.getLookAngle(), m = muzzle(p); List<LivingEntity> hits = new ArrayList<>(); int tint = spec.tint(); float dmg = spec.dmg();
+    public void fire(ServerLevel l, Player p) { fire(l, p, false); }
+    private void fire(ServerLevel l, Player p, boolean offhand) {
+        Vec3 look = p.getLookAngle(), m = muzzle(p, offhand); List<LivingEntity> hits = new ArrayList<>(); int tint = spec.tint(); float dmg = spec.dmg();
         switch (spec.mode()) {
             case BLADE, HEAVY -> { // the special costs three normal swings: wider and stronger, never better than plain hits on one target
                 boolean heavy = spec.mode() == Mode.HEAVY; ItemStack st = p.getMainHandItem(); p.getCooldowns().addCooldown(this, spec.rate() * 3);

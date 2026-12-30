@@ -60,6 +60,9 @@ final class KU {
     static float ready(float t, float in, float out) { return win(t, 0, in) * (1 - win(t, out, 1)); }
     /** two-handed shouldered long gun */
     static void shoulder(Pose p, float k, float pitch, float recoil) {
+        p.rElbow += (.88f + Math.min(.48f, recoil * .18f)) * k;
+        p.lElbow += .25f * k;
+        p.rHandX = lerp(p.rHandX, -.05f, k);
         float tw = 0.22f;
         p.rArmX = lerp(p.rArmX, -HALF + pitch - recoil * 0.3f, k); p.rArmY = lerp(p.rArmY, -0.15f - tw, k);
         p.lArmX = lerp(p.lArmX, -HALF + pitch + 0.05f - recoil * 0.22f, k); p.lArmY = lerp(p.lArmY, 0.45f - tw, k);
@@ -69,6 +72,8 @@ final class KU {
     static void pistol2(Pose p, float k, float pitch, float recoil) {
         p.rArmX = lerp(p.rArmX, -HALF + pitch - recoil * 0.45f, k); p.rArmY = lerp(p.rArmY, -0.1f, k);
         p.lArmX = lerp(p.lArmX, -HALF + pitch + 0.08f - recoil * 0.4f, k); p.lArmY = lerp(p.lArmY, 0.42f, k);
+        p.rElbow += (.26f + recoil * .26f) * k;
+        p.lElbow += (.32f + recoil * .18f) * k;
         p.rHandX = lerp(p.rHandX, -recoil * 0.45f, k); p.bodyX -= recoil * 0.06f * k; p.rootZ += recoil * 0.5f * k;
     }
     static void stance(Pose p, float k) {

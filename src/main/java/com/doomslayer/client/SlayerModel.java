@@ -14,15 +14,17 @@ import net.minecraft.client.model.geom.PartPose;
 public class SlayerModel extends EntityModel<SlayerEntity> {
     public final ModelPart root, all, torso, head, rArm, lArm, rLeg, lLeg, rHand, lHand;
     private final SlayerKit kit;
-    private final KitClient.Baked baked;
+    private final ModelPart rElbow, lElbow, rKnee, lKnee;
     private float partial;
 
     public SlayerModel(ModelPart root, SlayerKit kit) {
-        this.root = root; this.kit = kit; this.baked = KitClient.get(kit);
+        this.root = root; this.kit = kit; var baked = KitClient.get(kit);
         all = root.getChild("all"); torso = all.getChild("torso"); head = torso.getChild("head");
         rArm = torso.getChild("rArm"); lArm = torso.getChild("lArm");
         rLeg = all.getChild("rLeg"); lLeg = all.getChild("lLeg");
-        rHand = rArm.getChild("rHand"); lHand = lArm.getChild("lHand");
+        rElbow = rArm.getChild("elbow"); lElbow = lArm.getChild("elbow");
+        rKnee = rLeg.getChild("knee"); lKnee = lLeg.getChild("knee");
+        rHand = rElbow.getChild("rHand"); lHand = lElbow.getChild("lHand");
         for (String w : baked.rig.weapons) { if (rHand.hasChild("w_" + w)) held.add(new Held(w, true, rHand.getChild("w_" + w))); if (lHand.hasChild("w_" + w)) held.add(new Held(w, false, lHand.getChild("w_" + w))); }
     }
 
@@ -32,21 +34,22 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
     @Override public void prepareMobModel(SlayerEntity e, float limbSwing, float limbAmt, float partial) { this.partial = partial; }
 
     /** the pose actually applied last frame (read by kits' particle code on client if needed) */
-    public final Pose pose = new Pose();
+    public Pose pose = new Pose();
 
     @Override
     public void setupAnim(SlayerEntity e, float limbSwing, float limbAmt, float age, float yawHead, float pitch) {
         Pose p = new Pose();
         // ---- locomotion: stride, counter-swinging arms, torso twist, hip sway, forward lean that grows into a run ----
         float sw = limbSwing * 0.6662f, a = Math.min(1f, limbAmt * 1.3f), run = Keys.clamp01((limbAmt - 0.55f) / 0.45f), still = 1 - a;
-        float c = (float) Math.cos(sw), sn = (float) Math.sin(sw), stride = 1.1f + 0.5f * run;
+        float c = (float) Math.cos(sw), sn = (float) Math.sin(sw), stride = .49f + .25f * run;
         p.rLegX = c * stride * a; p.lLegX = -c * stride * a;
         p.rLegZ = 0.03f * a; p.lLegZ = -0.03f * a;
         p.rArmX = -c * (0.75f + 0.55f * run) * a; p.lArmX = c * (0.75f + 0.55f * run) * a;
         p.rHandX = -(0.25f + 0.5f * run) * a; p.lHandX = -(0.25f + 0.5f * run) * a; // bent elbows while moving
         p.bodyY = -c * 0.13f * a * (1 + run); p.bodyZ = -sn * 0.03f * a;
         p.bodyX = (0.08f + 0.24f * run) * a;
-        p.rootY = Math.abs(sn) * (0.45f + 0.4f * run) * a; p.rootRoll = sn * 0.035f * a;
+        p.rootRoll = sn * .022f * a;
+        LimbMotion.stride(p, a, run, c, sn);
         // ---- idle: breathing, slow weight shift from foot to foot, the head drifts and occasionally glances aside ----
         float ph = e.getId() * 1.7f, breath = (float) Math.sin(age * 0.09f + ph), sway = (float) Math.sin(age * 0.025f + ph);
         float glance = Keys.bump(Keys.win((age + ph * 40) % 220f, 150f, 200f)) * (((int) ((age + ph * 40) / 220f) & 1) == 0 ? 1 : -1);
@@ -57,6 +60,8 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
         float vy = (float) (e.getY() - e.yo), air = e.onGround() ? 0 : Keys.clamp01(Math.abs(vy) * 5f);
         if (air > 0 && e.currentAttack() == null) {
             boolean up = vy > 0;
+            p.rKnee = Keys.lerp(p.rKnee, up ? 1.15f : .38f, air);
+            p.lKnee = Keys.lerp(p.lKnee, up ? .68f : .23f, air);
             p.lLegX = Keys.lerp(p.lLegX, up ? -0.7f : -0.25f, air); p.rLegX = Keys.lerp(p.rLegX, up ? 0.45f : 0.3f, air);
             p.rArmX = Keys.lerp(p.rArmX, up ? -0.5f : -0.9f, air); p.lArmX = Keys.lerp(p.lArmX, up ? -0.4f : -0.9f, air);
             p.rArmZ += (up ? 0.35f : 0.8f) * air; p.lArmZ -= (up ? 0.35f : 0.8f) * air; p.bodyX += (up ? 0.12f : -0.1f) * air;
@@ -72,8 +77,10 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
             if (d.weaponL != null) p.weaponL = d.weaponL;
             d.anim.apply(p, t, age);
         }
+        LimbMotion.brace(p, e, age, a, run);
         if (e.hurtTime > 0 && e.deathTime == 0) { // flinch: snap back and sideways, arms jerk, knees give, stagger a half-step
-            float h = Math.max(0, (e.hurtTime - partial) / (float) Math.max(1, e.hurtDuration)), k = h * h * (3 - 2 * h), sd = ((e.getId() + e.tickCount / 10) & 1) == 0 ? 1 : -1;
+            float h = Math.max(0, (e.hurtTime - partial) / (float) Math.max(1, e.hurtDuration)), k = h * h * (3 - 2 * h), sd = ((e.getId() + e.tickCount + e.hurtTime) & 1) == 0 ? 1 : -1;
+            p.rKnee += .42f * k; p.lKnee += .34f * k;
             p.bodyX -= 0.45f * k; p.bodyY += 0.35f * sd * k; p.bodyZ += 0.12f * sd * k; p.headX -= 0.35f * k; p.headZ += 0.2f * sd * k;
             p.rArmX -= 0.45f * k; p.rArmZ += 0.5f * k; p.lArmX -= 0.3f * k; p.lArmZ -= 0.5f * k;
             p.lLegX += 0.3f * k; p.rLegX -= 0.25f * k; p.rootY -= 0.9f * k; p.rootZ += 1.6f * k; p.rootRoll += 0.08f * sd * k;
@@ -86,6 +93,7 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
         }
         if (e.deathTime > 0) { // death: buckle to the knees, drop the weapons, pitch forward onto the ground, small bounce, lie still
             float t = Math.min(1f, (e.deathTime + partial) / 20f), k1 = Keys.smooth(Keys.win(t, 0, .35f)), k2 = Keys.inQuad(Keys.win(t, .35f, .8f)), bounce = Keys.bump(Keys.win(t, .8f, 1f));
+            p.rKnee = p.lKnee = 1.25f * k1 * (1 - k2);
             Pose d0 = p; float keep = 1 - k1;
             p.rArmX = d0.rArmX * keep + 0.25f * k1 - 1.2f * k2; p.lArmX = d0.lArmX * keep + 0.15f * k1 - 1.0f * k2; p.rArmZ = d0.rArmZ * keep + 0.35f * k1 + 0.5f * k2; p.lArmZ = d0.lArmZ * keep - 0.35f * k1 - 0.5f * k2;
             p.rArmY *= keep; p.lArmY *= keep; p.rHandX *= keep; p.lHandX *= keep;
@@ -95,21 +103,26 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
             p.rootPitch = 1.45f * k2 - 0.06f * bounce;
             if (t > 0.3f) { p.weaponR = null; p.weaponL = null; }
         }
-        blend(p, e, age, a);
+        blend(p, e, age);
         apply(p);
     }
 
     /** eases between attacks / stances instead of snapping, and lets the upper body trail behind turns and sudden stops */
-    private static void blend(Pose p, SlayerEntity e, float age, float moving) {
+    private static void blend(Pose p, SlayerEntity e, float age) {
         Object now = e.deathTime > 0 ? "death" : e.reviveAnim > 0 ? "revive" : e.currentAttack() != null ? e.currentAttack() : e.emoteAnim > 0 ? "emote" : "idle";
-        if (now != e.lastAnim) { e.fromJoints = e.lastAnim == null ? null : e.lastJoints; e.lastAnim = now; e.blendAt = age; }
+        if (now != e.lastAnim) {
+            e.fromPose = age - e.lagAt <= 3 ? e.lastPose : null;
+            e.lastAnim = now;
+            e.blendAt = age;
+        }
         float dt = Math.max(0, Math.min(3, age - e.lagAt)); e.lagAt = age;
         float turn = net.minecraft.util.Mth.wrapDegrees(e.yBodyRot - e.yBodyRotO) * Keys.DEG, speed = (float) Math.sqrt((e.getX() - e.xo) * (e.getX() - e.xo) + (e.getZ() - e.zo) * (e.getZ() - e.zo)), f = 1 - (float) Math.exp(-dt * 0.35f);
         e.lagY += (net.minecraft.util.Mth.clamp(turn * 1.3f, -0.4f, 0.4f) - e.lagY) * f; e.lagX += (Math.min(0.5f, speed) - e.lagX) * f;
         if (e.deathTime == 0) { float brake = net.minecraft.util.Mth.clamp((e.lagX - speed) * 0.7f, -0.14f, 0.2f); p.bodyY -= e.lagY * 0.55f; p.headY += e.lagY * 0.35f; p.bodyZ += e.lagY * 0.18f; p.bodyX += brake; p.rArmX -= brake * 0.8f; p.lArmX -= brake * 0.8f; p.rArmZ += Math.abs(e.lagY) * 0.25f; p.lArmZ -= Math.abs(e.lagY) * 0.25f; }
         float len = e.currentAttack() != null ? 2.5f : 5f, t = (age - e.blendAt) / len; // quick into an attack so hits stay in time, softer on the way out
-        if (e.fromJoints != null && t >= 0 && t < 1) p.blendFrom(e.fromJoints, Keys.smooth(t));
-        e.lastJoints = p.joints();
+        if (e.fromPose != null && t >= 0 && t < 1) p.blendFrom(e.fromPose, Keys.smooth(t));
+        else e.fromPose = null;
+        e.lastPose = p;
     }
 
     /** victory poses and taunts, one body language per character family (see SlayerEntity#emoteStyle) */
@@ -177,11 +190,16 @@ public class SlayerModel extends EntityModel<SlayerEntity> {
         set(all, p.rootX, -p.rootY, p.rootZ, p.rootPitch, p.rootYaw, p.rootRoll);
         set(torso, p.bodyOffX, p.bodyOffY, p.bodyOffZ, p.bodyX, p.bodyY, p.bodyZ);
         set(head, 0, 0, 0, p.headX - p.bodyX * 0.5f, p.headY, p.headZ);
-        set(rArm, 0, 0, 0, p.rArmX, p.rArmY, p.rArmZ); set(lArm, 0, 0, 0, p.lArmX, p.lArmY, p.lArmZ);
-        set(rLeg, 0, 0, 0, p.rLegX, p.rLegY, p.rLegZ); set(lLeg, 0, 0, 0, p.lLegX, p.lLegY, p.lLegZ);
-        set(rHand, 0, 0, 0, p.rHandX, p.rHandY, p.rHandZ); set(lHand, 0, 0, 0, p.lHandX, p.lHandY, p.lHandZ);
+        // Equal-length arm segments rotate around the authored reach direction.
+        // Counter-rotate the wrist so elbow flex never changes the barrel pitch.
+        set(rArm, 0, 0, 0, p.rArmX + p.rElbow * .5f, p.rArmY, p.rArmZ);
+        set(lArm, 0, 0, 0, p.lArmX + p.lElbow * .5f, p.lArmY, p.lArmZ);
+        rElbow.xRot = -p.rElbow; lElbow.xRot = -p.lElbow;
+        rKnee.xRot = p.rKnee; lKnee.xRot = p.lKnee;
+        set(rLeg, 0, 0, 0, p.rLegX - p.rKnee * .5f, p.rLegY, p.rLegZ); set(lLeg, 0, 0, 0, p.lLegX - p.lKnee * .5f, p.lLegY, p.lLegZ);
+        set(rHand, 0, 0, 0, p.rHandX + p.rElbow * .5f, p.rHandY, p.rHandZ); set(lHand, 0, 0, 0, p.lHandX + p.lElbow * .5f, p.lHandY, p.lHandZ);
         for (Held h : held) h.part.visible = h.name.equals(h.right ? p.weaponR : p.weaponL);
-        pose.rArmX = p.rArmX; // minimal echo; kits needing more can read Pose through their own anim
+        pose = p;
     }
     @Override
     public void renderToBuffer(PoseStack ps, VertexConsumer vc, int light, int overlay, float r, float g, float b, float a) {

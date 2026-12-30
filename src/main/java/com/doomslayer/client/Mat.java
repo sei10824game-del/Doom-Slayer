@@ -17,6 +17,13 @@ public class Mat {
     public Mat grad(float g) { grad = g; return this; }
     /** emissive: also drawn on the full-bright layer */
     public Mat glow() { glow = true; bevel = 0; noise = 0.04f; return this; }
+    /** Dark lens with a separate white emission mask, tinted by the renderer. */
+    static Mat lamp() {
+        return of(0x162634).decal((m, g, x, y, w, h, face) -> {
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++)
+                g.glow[(y + j) * g.w + x + i] = 0xff000000 | (j == 0 ? 0xffffff : 0xbacfe2);
+        });
+    }
     public Mat decal(Decal d) { decal = d; return this; }
 
     static int mul(int rgb, float k) {
@@ -49,7 +56,32 @@ public class Mat {
             if (glow) g.glow(x + i, y + j, c);
         }
         if (decal != null) decal.paint(this, g, x, y, w, h, f);
+        if (glow && w >= 4 && w >= 2 * h && (f == Face.FRONT || f == Face.BACK)) {
+            lens(g, x, y, w, h);
+        }
         detail(g, x, y, w, h, f);
+    }
+
+    /** Wide luminous panels: dark rim, reflected sky strip and a narrow diagonal glint.
+     * Keep the mask at model resolution so that it remains legible from across a room. */
+    private static void lens(Img g, int x, int y, int w, int h) {
+        int s = Img.S;
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            if (!g.lit(x + i, y + j)) continue;
+            int at = (y + j) * g.w + x + i;
+            int rgb = g.glow[at] & 0xffffff;
+            float edge = i == 0 || i == w - 1 ? .62f : 1;
+            g.glow[at] = 0xff000000 | mul(rgb, edge * (j == 0 ? .85f : .46f));
+            for (int dy = 0; dy < s; dy++) for (int dx = 0; dx < s; dx++) {
+                int u = s * i + dx, v = s * j + dy;
+                float k = .88f - .56f * v / (s * h);
+                if (v == 0 || u == 0 || u == w * s - 1 || v == h * s - 1) k *= .23f;
+                int c = mul(rgb, edge * k);
+                int band = u + v / 2 - w * s / 3;
+                if (v == 1 || band == 0 || band == 1) c = mix(c, 0xe7ffff, v == 1 ? .48f : .3f);
+                g.base[g.at(x * s + u, y * s + v)] = 0xff000000 | c;
+            }
+        }
     }
 
     private enum Kind { METAL, CLOTH, SKIN }
@@ -83,7 +115,16 @@ public class Mat {
                     k += (hash(x0 * S + i, 7, seed) - 0.5f) * 0.05f + (hash(x0 * S + i, y0 * S + j, seed) - 0.5f) * 0.035f; // brushed grain
                     if (w > 3 && h > 3) { float band = (u / w + v / h) * 2.2f - 1.05f; k += 0.13f * (float) Math.exp(-band * band * 9); } // diagonal sheen
                     if ((l < 2 || t < 2 || r < 2 || b < 2) && w > 2 && hash((x0 * S + i) / 2, (y0 * S + j) / 2, seed + 5) > 0.86f) k += 0.22f; // worn edges
-                    if (w >= 6 && h >= 6 && !cap && (l == S || r == S || t == S || b == S) && l >= S && r >= S && t >= S && b >= S) k -= 0.13f; // panel groove
+                    if (w >= 4 && h >= 3 && !cap && bevel >= .2f) {
+                        // Paired bright lip / recessed seam. Diagonal returns keep the corners distinct.
+                        int side = Math.min(l, r), end = Math.min(t, b);
+                        int seam = Math.min(Math.min(side, end), side + end - S);
+                        if (seam == 2) k -= .37f;
+                        if (seam == 3 && t < b) k += .22f;
+                        if (side + end <= 3) k -= .2f;
+                        if (w >= 6 && h >= 5 && side >= 4 && side <= 5 && end >= 4 && end <= 5)
+                            k *= end == 4 ? .35f : 1.4f;
+                    }
                 }
                 case CLOTH -> {
                     k += ((i + j) % 2 == 0 ? 0.022f : -0.022f) + (hash(x0 * S + i, y0 * S + j, seed) - 0.5f) * 0.05f; // weave

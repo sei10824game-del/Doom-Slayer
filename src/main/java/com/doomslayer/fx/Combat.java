@@ -89,7 +89,11 @@ public final class Combat {
         if (owner instanceof SlayerEntity s) return damage(s, t, amount);
         if (!(owner instanceof Player p) || !canHarm(p, t)) return false;
         t.invulnerableTime = 0; // bursts and pellets would otherwise be swallowed by the hit cooldown
-        return t.hurt(p.damageSources().playerAttack(p), amount);
+        float before = t.getHealth() + t.getAbsorptionAmount();
+        boolean hit = t.hurt(p.damageSources().playerAttack(p), amount);
+        if (hit && t.getHealth() + t.getAbsorptionAmount() < before)
+            com.doomslayer.item.WeaponFeedback.impact(p, !t.isAlive());
+        return hit;
     }
     public static void harmBlast(@Nullable Entity owner, Vec3 c, float radius, float dmg, float kb, @Nullable Entity skip) {
         if (owner instanceof SlayerEntity s) { blast(s, c, radius, dmg, kb, skip); return; }

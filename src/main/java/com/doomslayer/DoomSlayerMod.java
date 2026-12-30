@@ -45,7 +45,7 @@ public class DoomSlayerMod {
                     .sized(k.width * k.scale, k.height * k.scale).clientTrackingRange(10).build(k.id));
             TYPES.put(k, t);
             ITEMS.register(k.id + "_spawn_egg", () -> new ForgeSpawnEggItem(t, k.eggPrimary, k.eggSecondary, new Item.Properties()) {
-                @Override public Component getName(ItemStack s) { return Component.literal(k.name + " (" + k.game + ") Spawn Egg"); }
+                @Override public Component getName(ItemStack s) { return Component.translatable("doomslayer.spawn_egg", k.name, k.game); }
             });
         }
         for (var w : com.doomslayer.item.WeaponData.ALL) ITEMS.register("weapon_" + w.id(), () -> new com.doomslayer.item.WeaponItem(w));
@@ -61,6 +61,9 @@ public class DoomSlayerMod {
     public DoomSlayerMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.COMMON, Rules.SPEC);
+        com.doomslayer.item.WeaponFeedback.register();
+        if (!net.minecraftforge.fml.loading.FMLEnvironment.production && System.getenv("DOOMSLAYER_SELFTEST") != null)
+            bus.addListener((net.minecraftforge.event.RegisterGameTestsEvent e) -> e.register(Rules.class));
         ENTITIES.register(bus); ITEMS.register(bus); TABS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> TYPES.forEach((k, t) -> e.put(t.get(), SlayerEntity.attrs(k).build())));
     }
@@ -70,17 +73,26 @@ public class DoomSlayerMod {
         /** dev hook: DOOMSLAYER_MODELTEST=<dir> builds every kit model, checks atlas usage and dumps the texture atlases as PNGs, then exits */
         @net.minecraftforge.eventbus.api.SubscribeEvent
         public static void modelTest(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent ev) {
-            String dir = System.getenv("DOOMSLAYER_MODELTEST"); if (dir == null) return;
+            String dir = System.getenv("DOOMSLAYER_MODELTEST");
+            if (net.minecraftforge.fml.loading.FMLEnvironment.production || dir == null) return;
             int fails = 0; long t0 = System.nanoTime(), px = 0; new java.io.File(dir).mkdirs();
             for (SlayerKit k : Kits.ALL) {
                 try {
-                    var rg = new com.doomslayer.client.Rig(new net.minecraft.client.model.geom.builders.MeshDefinition()); k.buildModel(rg);
+                    var baked = KitClient.get(k);
+                    // Exercise the same joint and weapon lookups as the in-game renderer.
+                    new com.doomslayer.client.SlayerModel(baked.layer.bakeRoot(), k);
+                    var rg = baked.rig;
+                    if (rg.atlas.usedRows() > 256) throw new IllegalStateException("atlas overflow");
                     System.out.println("MODELTEST ATLAS " + rg.atlas.usedRows() + "/256 " + k.id + " weapons=" + rg.weapons.size());
-                    var imgs = rg.atlas.bake(); px += (long) imgs[0].getWidth() * imgs[0].getHeight(); try { imgs[0].writeToFile(new java.io.File(dir, k.id + ".png")); } catch (Exception ex) { System.out.println("MODELTEST write failed " + ex); }
-                    for (var im : imgs) im.close();
+                    var imgs = rg.atlas.bake();
+                    px += (long) imgs[0].getWidth() * imgs[0].getHeight();
+                    try { imgs[0].writeToFile(new java.io.File(dir, k.id + ".png")); }
+                    finally { for (var im : imgs) im.close(); }
                 } catch (Throwable t) { fails++; System.out.println("MODELTEST FAIL " + k.id + ": " + t); }
             }
-            System.out.println("MODELTEST DONE fails=" + fails + " ms per kit=" + (System.nanoTime() - t0) / 1000000 / Kits.ALL.size() + " texture MB if all kits are loaded=" + px * 4 / 3 * 4 / 1048576); System.exit(0);
+            try { com.doomslayer.client.DevShots.verifyFrames(); }
+            catch (Throwable ex) { fails++; System.out.println("MODELTEST FAIL hand models: " + ex); }
+            System.out.println("MODELTEST DONE fails=" + fails + " ms per kit=" + (System.nanoTime() - t0) / 1000000 / Kits.ALL.size() + " texture MB if all kits are loaded=" + px * 4 / 3 * 4 / 1048576); System.exit(fails == 0 ? 0 : 1);
         }
         @net.minecraftforge.eventbus.api.SubscribeEvent
         public static void layers(EntityRenderersEvent.RegisterLayerDefinitions e) {

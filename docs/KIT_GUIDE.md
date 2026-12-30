@@ -23,9 +23,10 @@ Characters are PLAYER-ALIGNED mobs (`SlayerEntity`): they follow the owner, hunt
 * Don't edit files outside your kit file unless you must fix a framework bug (report it in your final message).
 
 ## Verify
-`./gradlew compileJava` (needs JAVA_HOME=/opt/jdk17/jdk-17.0.21+9). Fix all compile errors in your file. Do not run the game client.
+Use JDK 17 and run `./gradlew compileJava`. See [STATUS.md](STATUS.md) for the automated combat and model tests.
 
 ## Known framework notes (read before coding)
+* Keep arm and leg boxes in shoulder and hip space. The rig splits long boxes at Y=5 for arms and Y=6 for legs. `Pose.rElbow`, `lElbow`, `rKnee` and `lKnee` add flexion in radians without changing the weapon pitch.
 * Torso pivot bug is fixed (hip = 12 above ground). `Pose.fx` / `Rig.pivot` parts are NOT animated by SlayerModel -> fake moving parts by swapping weapon models (e.g. two barrel models alternating) or whole-hand rotation. Weapon mounts: hand is pre-rotated 90deg, so rHandY rolls gun around barrel, rHandZ swings sideways.
 * AttackDef.tick may receive a NULL target (target died mid-attack): always null-check.
 * `ProjStyle.color()` overwrites trail: call `.trail(..)` AFTER `.color(..)`. Custom ProjStyle must be `static final` fields in the kit class.

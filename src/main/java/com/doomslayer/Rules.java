@@ -27,9 +27,20 @@ public final class Rules {
     /** CI/dev hook: DOOMSLAYER_SELFTEST=1 runs the self-test right after the server starts, then stops it */
     @SubscribeEvent
     public static void started(net.minecraftforge.event.server.ServerStartedEvent ev) {
-        if (System.getenv("DOOMSLAYER_SELFTEST") == null) return;
+        if (net.minecraftforge.fml.loading.FMLEnvironment.production || System.getenv("DOOMSLAYER_SELFTEST") == null ||
+                ev.getServer() instanceof net.minecraft.gametest.framework.GameTestServer) return;
         selftest(ev.getServer().createCommandSourceStack().withLevel(ev.getServer().overworld()));
         ev.getServer().halt(false);
+    }
+
+    // The GameTest server owns its test tracker and exit status. Do not halt it during startup.
+    @net.minecraftforge.gametest.PrefixGameTestTemplate(false)
+    @net.minecraft.gametest.framework.GameTest(templateNamespace = DoomSlayerMod.MODID, template = "selftest")
+    public static void combatRegression(net.minecraft.gametest.framework.GameTestHelper test) {
+        var level = test.getLevel();
+        int failures = selftest(level.getServer().createCommandSourceStack().withLevel(level));
+        if (failures > 0) test.fail(failures + " combat failures, see SELFTEST FAIL in the log");
+        else test.succeed();
     }
 
     @SubscribeEvent
@@ -44,7 +55,9 @@ public final class Rules {
                         c.getSource().sendSuccess(() -> Component.literal(name + " = " + val), true); return 1;
                     })));
         }
-        root.then(Commands.literal("selftest").executes(c -> selftest(c.getSource())));
+        // The stress test replaces blocks and clears entities. Keep it out of players' saves.
+        if (!net.minecraftforge.fml.loading.FMLEnvironment.production)
+            root.then(Commands.literal("selftest").executes(c -> selftest(c.getSource())));
         e.getDispatcher().register(root);
     }
 
