@@ -45,7 +45,18 @@ public class DoomSlayerMod {
                     .sized(k.width * k.scale, k.height * k.scale).clientTrackingRange(10).build(k.id));
             TYPES.put(k, t);
             ITEMS.register(k.id + "_spawn_egg", () -> new ForgeSpawnEggItem(t, k.eggPrimary, k.eggSecondary, new Item.Properties()) {
-                @Override public Component getName(ItemStack s) { return Component.translatable("doomslayer.spawn_egg", k.name, k.game); }
+                @Override public Component getName(ItemStack s) { return Component.translatable("doomslayer.spawn_egg", k.displayName(), k.game); }
+                @Override public void appendHoverText(ItemStack stack, net.minecraft.world.level.Level level,
+                        java.util.List<Component> lines, net.minecraft.world.item.TooltipFlag flag) {
+                    super.appendHoverText(stack, level, lines, flag);
+                    var d = k.technique();
+                    if (d == null) return;
+                    lines.add(Component.translatable("doomslayer.technique", Component.translatable("doomslayer.technique." + d.id))
+                            .withStyle(net.minecraft.ChatFormatting.AQUA));
+                    String range = (d.minRange == 0 ? "" : (int) d.minRange + "–") + (int) d.maxRange;
+                    lines.add(Component.translatable("doomslayer.technique_stats", range, d.cooldown / 20f)
+                            .withStyle(net.minecraft.ChatFormatting.GRAY));
+                }
             });
         }
         for (var w : com.doomslayer.item.WeaponData.ALL) ITEMS.register("weapon_" + w.id(), () -> new com.doomslayer.item.WeaponItem(w));
@@ -80,7 +91,8 @@ public class DoomSlayerMod {
                 try {
                     var baked = KitClient.get(k);
                     // Exercise the same joint and weapon lookups as the in-game renderer.
-                    new com.doomslayer.client.SlayerModel(baked.layer.bakeRoot(), k);
+                    var model = new com.doomslayer.client.SlayerModel(baked.layer.bakeRoot(), k);
+                    com.doomslayer.client.DevShots.audit(k, model);
                     var rg = baked.rig;
                     if (rg.atlas.usedRows() > 256) throw new IllegalStateException("atlas overflow");
                     System.out.println("MODELTEST ATLAS " + rg.atlas.usedRows() + "/256 " + k.id + " weapons=" + rg.weapons.size());

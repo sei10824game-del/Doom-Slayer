@@ -179,10 +179,9 @@ public abstract class ZeldaKits extends SlayerKit {
         return base(id, weapon, 0, range, cd, dur, weight).tick((e, t, n) -> {
             for (int i = 0; i < hits.length; i++) if (n == hits[i]) {
                 boolean r = i % 2 == 0; slash(e, r ? 80 : -70, r ? -70 : 80, k == K.OVER ? 60 : (k == K.STAB ? 0 : 10 + 12 * i), rgb); KU.melee(e, range + 0.1, dmg, kb, up, rgb); snd(e, SoundEvents.PLAYER_ATTACK_SWEEP, 0.9f, 1.3f + 0.05f * i);
-                if (i == 0 && k == K.DASH) Combat.lunge(e, 1.0, 0);
                 Fx.burst(L(e), ParticleTypes.CRIT, e.position().add(e.getViewVector(1f).scale(2)).add(0, 1.2, 0), 6, 0.3, 0.25);
             }
-            for (int h : hits) if (n == h - 3) Combat.lunge(e, k == K.STAB ? 0.55 : 0.32, 0); // step into the blow
+            for (int h : hits) if (n == h - 3) approach(e, t, k == K.STAB ? 0.55 : 0.32, 0); // step into the blow
         }).anim(k == K.DASH ? anim(k, frame, 1) : KU.comboAnim(hits, dur, k == K.OVER ? new int[] {2} : k == K.STAB ? new int[] {3} : new int[] {0, 1, 0, 3}));
     }
     AttackDef proj(String id, String w, double min, double max, int cd, int dur, int fire, int count, double spread, ProjStyle st, double speed, float dmg, K k, net.minecraft.sounds.SoundEvent s, float pitch) {
@@ -220,10 +219,10 @@ public abstract class ZeldaKits extends SlayerKit {
             case "sword_stab": return melee(id, 3.4, 26, 18, new int[] {7}, 9, 0.6, 0.15, 0xffffff, K.STAB, 7 / 18f, 2);
             case "overhead": return melee(id, 3.3, 40, 22, new int[] {9}, 10, 0.8, 0.3, 0xffffff, K.OVER, 9 / 22f, 2);
             case "rock_breaker": return melee(id, 3.6, 90, 30, new int[] {14}, 16, 1.0, 0.4, 0xc0a070, K.OVER, 14 / 30f, 1);
-            case "dash_attack": return melee(id, 3.6, 60, 20, new int[] {8}, 9, 0.8, 0.15, 0xffffff, K.DASH, 0, 2).onStart((e, t, n) -> Combat.lunge(e, 1.0, 0.02));
+            case "dash_attack": return melee(id, 3.6, 60, 20, new int[] {8}, 9, 0.8, 0.15, 0xffffff, K.DASH, 0, 2).onStart((e, t, n) -> approach(e, t, 1.0, 0.02));
             case "rapier_flurry": return melee(id, 3.4, 50, 34, new int[] {5, 9, 13, 17, 21, 25}, 3.2f, 0.1, 0.05, 0xffffff, K.COMBO, 0, 3);
             case "wolf_bite": return melee(id, 2.8, 30, 22, new int[] {4, 9, 14}, 4.5f, 0.3, 0.1, 0xff4040, K.COMBO, 0, 3);
-            case "mortal_draw": return melee(id, 4, 160, 26, new int[] {14}, 20, 1.3, 0.3, 0xffd070, K.DASH, 0, 1).onStart((e, t, n) -> Combat.lunge(e, 0.2, 0));
+            case "mortal_draw": return melee(id, 4, 160, 26, new int[] {14}, 20, 1.3, 0.3, 0xffd070, K.DASH, 0, 1).onStart((e, t, n) -> approach(e, t, 0.2, 0));
             case "ending_blow": return melee(id, 3.4, 40, 26, new int[] {13}, 22, 0.5, 0.1, 0xff4040, K.STAB, 13 / 26f, 6).lowHealthTarget(0.4f);
             case "shield_bash": return base(id, "sword", 0, 3.2, 60, 18, 2).tick((e, t, n) -> {
                 if (n == 6) for (LivingEntity f : Combat.cone(e, 3.2, 55)) { Combat.damage(e, f, 4); Combat.knock(f, e.position(), 1.1, 0.2); f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 50, 5)); Fx.sparks(L(e), mid(f), 6); snd(e, SoundEvents.SHIELD_BLOCK, 1f, 0.7f); }
@@ -262,17 +261,21 @@ public abstract class ZeldaKits extends SlayerKit {
             case "axe_spin": return meleeW(id, "axe", 3.8, 90, 28, new int[] {10, 16}, 7, 0.7, 0.1, 0xd0b080, K.SLASH, 10 / 28f, 1);
             case "club_smash": return meleeW(id, "club", 3.6, 60, 28, new int[] {14}, 13, 1.1, 0.4, 0xa07040, K.OVER, 14 / 28f, 2);
             case "deku_stick": return meleeW(id, "dekustick", 3.2, 24, 18, new int[] {7}, 5, 0.4, 0.1, FIRE, K.SLASH, 7 / 18f, 2);
-            case "back_slice": return base(id, "sword", 0, 3.4, 90, 22, 2).tick((e, t, n) -> { if (n == 3) { Vec3 f = e.getViewVector(1f); e.setDeltaMovement(-f.x * 0.5, 0.3, -f.z * 0.5); e.hurtMarked = true; } if (n == 11) { slash(e, 359, 0, 0, 0xffffff); KU.melee(e, 3.6, 12, 0.8, 0.2, 0xffffff); } }).anim(anim(K.SPIN, 0, 1));
-            case "spinner": return melee(id, 3.6, 110, 26, new int[] {8, 12, 16}, 6, 0.6, 0.1, 0xc0c0d0, K.DASH, 0, 1).onStart((e, t, n) -> Combat.lunge(e, 1.3, 0));
+            case "back_slice": return base(id, "sword", 0, 3.4, 90, 22, 2).tick((e, t, n) -> {
+                if (n == 3 && t != null) Techniques.strafe(e, t, .58);
+                if (n == 7) approach(e, t, .55, .17);
+                if (n == 11) { slash(e, 359, 0, 0, 0xffffff); KU.melee(e, 3.6, 12, .8, .2, 0xffffff); }
+            }).anim(anim(K.SPIN, 0, 1));
+            case "spinner": return melee(id, 3.6, 110, 26, new int[] {8, 12, 16}, 6, 0.6, 0.1, 0xc0c0d0, K.DASH, 0, 1).onStart((e, t, n) -> approach(e, t, 1.3, 0));
             case "deku_nut": return aoe(id, "none", 0, 8, 160, 18, 7, 5, 1, 0.1, 0xfff8a0, K.THROW, (e, f) -> { f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 5)); f.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 60, 0)); }, true);
             case "magic_powder": return aoe(id, "none", 1, 7, 140, 22, 9, 3.6, 3, 0.1, 0xd0a0ff, K.CAST, (e, f) -> { f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 6)); f.setSecondsOnFire(3); }, true);
             case "sun_song": return aoe(id, "none", 0, 9, 360, 34, 18, 7, 0, 0, 0xffe070, K.CAST, (e, f) -> { f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 140, 9)); f.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 140, 1)); }, false);
             case "life_spell": return base(id, "none", 0, 12, 500, 30, 1).noLos().when((e, t) -> e.getHealth() < e.getMaxHealth() * 0.6f).tick((e, t, n) -> { if (n == 10) { e.heal(e.getMaxHealth() * 0.4f); Fx.dustBurst(L(e), 0xff8080, 1.4f, e.position().add(0, 1.1, 0), 24, 0.6); snd(e, SoundEvents.AMETHYST_BLOCK_CHIME, 1f, 1.5f); } }).anim(anim(K.CAST, .5f, 1));
             case "deku_leaf": return aoe(id, "none", 0, 7, 100, 24, 10, 5.2, 4, 2.4, WIND, K.CAST, null, false);
             case "pacci_cane": return base(id, "rod", 2, 10, 100, 24, 2).tick((e, t, n) -> { if (n == 9 && t != null) { for (LivingEntity f : Combat.around(e, t.position(), 2.5)) { Combat.damage(e, f, 6); f.setDeltaMovement(0, 1.0, 0); f.hurtMarked = true; } Fx.ring(L(e), t.position().add(0, 0.2, 0), 2f, 0xffa0ff, 1.5f, 18); snd(e, SoundEvents.SLIME_JUMP, 1f, 1.6f); } }).anim(anim(K.CAST, 9 / 24f, 1));
-            case "mole_dig": return base(id, "none", 3, 12, 120, 26, 2).tick((e, t, n) -> { if (n == 2) { e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 14, 4, false, false)); e.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 14, 0, false, false)); Combat.lunge(e, 1.0, 0); } if (n < 12) Fx.burst(L(e), ParticleTypes.POOF, e.position().add(0, 0.1, 0), 3, 0.3, 0.02); if (n == 14) { for (LivingEntity f : Combat.around(e, e.position(), 3)) { Combat.damage(e, f, 9); f.setDeltaMovement(0, 0.8, 0); f.hurtMarked = true; } Fx.ring(L(e), e.position().add(0, 0.2, 0), 2.4f, 0x806040, 1.5f, 20); } }).anim(anim(K.DASH, 0, 1));
+            case "mole_dig": return base(id, "none", 3, 12, 120, 26, 2).tick((e, t, n) -> { if (n == 2) { e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 14, 4, false, false)); e.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 14, 0, false, false)); approach(e, t, 1.0, 0); } if (n == 6 || n == 10) approach(e, t, 1.1, 0); if (n < 12) Fx.burst(L(e), ParticleTypes.POOF, e.position().add(0, 0.1, 0), 3, 0.3, 0.02); if (n == 14) { for (LivingEntity f : Combat.around(e, e.position(), 3)) { Combat.damage(e, f, 9); f.setDeltaMovement(0, 0.8, 0); f.hurtMarked = true; } Fx.ring(L(e), e.position().add(0, 0.2, 0), 2.4f, 0x806040, 1.5f, 20); } }).anim(anim(K.DASH, 0, 1));
             case "revali_gale": return base(id, "none", 0, 8, 420, 30, 1).tick((e, t, n) -> { if (n == 8) { e.setDeltaMovement(0, 1.1, 0); e.hurtMarked = true; for (LivingEntity f : Combat.around(e, e.position(), 5)) { f.setDeltaMovement(0, 1.2, 0); f.hurtMarked = true; Combat.damage(e, f, 5); } Fx.ring(L(e), e.position().add(0, 0.3, 0), 3.5f, 0x80f0c0, 1.6f, 24); snd(e, SoundEvents.ELYTRA_FLYING, 1f, 1.4f); } if (n > 8 && n < 24) Fx.burst(L(e), ParticleTypes.CLOUD, e.position().add(0, 0.2, 0), 2, 0.4, 0.05); }).anim(anim(K.CAST, 8 / 30f, 1));
-            case "sage_yunobo": return melee(id, 3.8, 160, 30, new int[] {8, 14, 20}, 8, 1.0, 0.25, 0xc08040, K.DASH, 0, 1).onStart((e, t, n) -> Combat.lunge(e, 1.6, 0));
+            case "sage_yunobo": return melee(id, 3.8, 160, 30, new int[] {8, 14, 20}, 8, 1.0, 0.25, 0xc08040, K.DASH, 0, 1).onStart((e, t, n) -> approach(e, t, 1.6, 0));
             case "sage_mineru": return base(id, "none", 4, 22, 200, 30, 1).tick((e, t, n) -> { if (n == 14) { Vec3 d = aim(e, t, 0), m = mz(e); Combat.hitscan(e, m, d, 24, 22f, 5, 0x60ffa0); Fx.beam(L(e), m, m.add(d.scale(20)), 0x60ffa0, 1.4f, 0.3); Fx.flash(L(e), m.add(d.scale(1.5)), 0xa0ffd0, 1f); snd(e, SoundEvents.IRON_GOLEM_ATTACK, 1f, 0.7f); } }).anim(anim(K.CAST, 14 / 30f, 1));
             case "echo_sword_moblin": return base(id, "spear", 2, 10, 90, 24, 2).tick((e, t, n) -> { if (n == 9) { Vec3 d = aim(e, t, 0), m = mz(e); Combat.hitscan(e, m, d, 9, 11f, 3, 0xd8c8a0); Fx.beam(L(e), m, m.add(d.scale(8)), 0xd8c8a0, 0.9f, 0.3); Combat.lunge(e, 0.5, 0); snd(e, SoundEvents.TRIDENT_THROW, 1f, 0.9f); } }).anim(anim(K.STAB, 9 / 24f, 1));
             case "echo_fire_wizzrobe": return proj(id, "wand", 3, 18, 80, 24, 9, 1, 0, FIREBALL, 1.0, 9, K.CAST, SoundEvents.BLAZE_SHOOT, 1.1f);
@@ -344,7 +347,15 @@ public abstract class ZeldaKits extends SlayerKit {
             }).anim(anim(K.THROW, 0, 1));
             case "magnesis": return base(id, "slate", 3, 18, 100, 26, 2).tick((e, t, n) -> {
                 if (n >= 2 && n < 14) Fx.beam(L(e), mz(e), mz(e).add(e.getViewVector(1f).scale(2)).add(0, 1.4, 0), 0xff4040, 0.4f, 0.4);
-                if (n == 14) { Combat.shoot(e, ZONAI_BOX, mz(e).add(e.getViewVector(1f).scale(2)).add(0, 1.4, 0), aim(e, t, 0.01), 1.6, 20f); snd(e, SoundEvents.ANVIL_LAND, 0.8f, 1.2f); }
+                if (n == 14 && Combat.isFoe(e, t) && e.hasLineOfSight(t)) {
+                    // Aim from the lifted box, not the caster's hand.
+                    Vec3 from = mz(e).add(e.getViewVector(1f).scale(2)).add(0, 1.4, 0);
+                    Vec3 offset = mid(t).subtract(from);
+                    double flight = Math.max(1, Math.ceil(offset.length() / 1.6));
+                    Vec3 velocity = offset.scale(1 / flight).add(0, ZONAI_BOX.gravity * (flight + 1) / 2, 0);
+                    Combat.shoot(e, ZONAI_BOX, from, velocity, velocity.length(), 20f);
+                    snd(e, SoundEvents.ANVIL_LAND, .8f, 1.2f);
+                }
             }).anim(anim(K.THROW, 0, 1));
             case "zonai_beam": case "guardian_beam": return base(id, "slate", 5, 28, 120, 26, 2).tick((e, t, n) -> {
                 if (n >= 4 && n < 14 && t != null) Fx.beam(L(e), mz(e), mid(t), 0xff3030, 0.2f, 0.4);
@@ -380,7 +391,7 @@ public abstract class ZeldaKits extends SlayerKit {
             case "tornado_rod": case "gust_bellows": case "whirlwind": case "sage_tulin": case "echo_tornado": return aoe(id, "rod", 0, 8, 100, 28, 12, 5, 4, 2.2, WIND, K.CAST, null, false);
             case "sand_rod": case "sand_wand": return aoe(id, "rod", 2, 12, 100, 26, 10, 4, 3, 0.3, 0xe0c880, K.CAST, (e, f) -> f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 5)), true);
             case "water_rod": case "sage_sidon": return aoe(id, "rod", 3, 12, 100, 24, 10, 3.8, 6, 1.5, 0x60a0ff, K.CAST, null, true);
-            case "fire_gloves": return aoe(id, "none", 0, 7, 100, 24, 10, 4, 9, 0.7, FIRE, K.CAST, (e, f) -> f.setSecondsOnFire(5), false);
+            case "fire_gloves": return aoe(id, "none", 0, 7, 100, 24, 10, 4, 9, 0.7, FIRE, K.CAST, (e, f) -> f.setSecondsOnFire(5), true);
             case "stasis": case "phantom_hourglass": case "minish_shrink": return base(id, "slate", 2, 16, 220, 22, 2).tick((e, t, n) -> {
                 if (n == 8 && t != null) { for (LivingEntity f : Combat.around(e, t.position(), id.equals("phantom_hourglass") ? 6 : 2.5)) { f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 90, 9)); f.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 90, 2)); f.addEffect(new MobEffectInstance(MobEffects.GLOWING, 90, 0)); Fx.ring(L(e), f.position().add(0, 1, 0), 1.6f, 0xffd040, 1.5f, 20); } snd(e, SoundEvents.AMETHYST_BLOCK_RESONATE, 1f, 0.6f); }
             }).anim(anim(K.CAST, .35f, 1));
@@ -413,11 +424,11 @@ public abstract class ZeldaKits extends SlayerKit {
                 if (n % 4 == 0) Fx.burst(L(e), ParticleTypes.CLOUD, mz(e).add(e.getViewVector(1f).scale(2)), 3, 0.4, 0.02);
             }).anim(anim(K.BOW, .5f, 1));
             case "beetle": return proj(id, "none", 4, 22, 70, 22, 8, 1, 0, HOMING, 1.0, 6, K.THROW, SoundEvents.BEE_LOOP_AGGRESSIVE, 1.5f);
-            case "pegasus_dash": return melee(id, 3.6, 70, 22, new int[] {10}, 8, 1.0, 0.2, 0xffffff, K.DASH, 0, 2).onStart((e, t, n) -> { Combat.lunge(e, 1.2, 0.02); });
+            case "pegasus_dash": return melee(id, 3.6, 70, 22, new int[] {10}, 8, 1.0, 0.2, 0xffffff, K.DASH, 0, 2).onStart((e, t, n) -> { approach(e, t, 1.2, 0.02); });
             // ---- Majora's masks ----
             case "deku_bubble": return proj(id, "none", 3, 14, 60, 22, 7, 3, 0.3, HOMING, 0.7, 4, K.CAST, SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT, 1.4f);
             case "deku_spin": return aoe(id, "none", 0, 5, 90, 26, 12, 3.6, 7, 0.9, 0x70c050, K.SPIN, null, false);
-            case "goron_roll": return melee(id, 3.6, 100, 30, new int[] {8, 14, 20}, 7, 1.0, 0.25, 0xc08040, K.DASH, 0, 2).onStart((e, t, n) -> Combat.lunge(e, 1.6, 0));
+            case "goron_roll": return melee(id, 3.6, 100, 30, new int[] {8, 14, 20}, 7, 1.0, 0.25, 0xc08040, K.DASH, 0, 2).onStart((e, t, n) -> approach(e, t, 1.6, 0));
             case "goron_pound": return aoe(id, "none", 0, 5, 110, 28, 14, 4.8, 16, 1.4, 0xc08040, K.SLAM, (e, f) -> f.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 3)), false);
             case "zora_fins": return proj(id, "none", 3, 16, 60, 20, 6, 2, 0.2, BOOMER, 1.4, 5, K.THROW, SoundEvents.TRIDENT_THROW, 1.8f);
             case "zora_barrier": return base(id, "none", 0, 5, 160, 46, 2).tick((e, t, n) -> {
@@ -432,7 +443,7 @@ public abstract class ZeldaKits extends SlayerKit {
             case "howl": return base(id, "none", 0, 14, 400, 40, 1).noLos().tick((e, t, n) -> {
                 if (n == 6) { snd(e, SoundEvents.WOLF_HOWL, 1.4f, 0.7f); for (LivingEntity f : Combat.around(e, e.position(), 8)) f.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 160, 1)); e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 200, 1)); e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 1)); Fx.ring(L(e), e.position().add(0, 1, 0), 5f, 0x80c0ff, 1.5f, 30); }
             }).anim((p, t, a) -> { float c = bump(win(t, .1f, .9f)); p.headX -= 0.8f * c; p.bodyX -= 0.3f * c; });
-            case "midna_wolf_dash": return melee(id, 3.6, 70, 22, new int[] {10}, 9, 1, 0.2, 0xc0a0ff, K.DASH, 0, 2).onStart((e, t, n) -> Combat.lunge(e, 1.5, 0));
+            case "midna_wolf_dash": return melee(id, 3.6, 70, 22, new int[] {10}, 9, 1, 0.2, 0xc0a0ff, K.DASH, 0, 2).onStart((e, t, n) -> approach(e, t, 1.5, 0));
             // ---- Warriors specials ----
             case "musou": return base(id, "sword", 0, 8, 360, 50, 1).tick((e, t, n) -> {
                 if (n >= 8 && n < 42 && n % 4 == 0) { for (LivingEntity f : Combat.around(e, e.position(), 7)) { Combat.damage(e, f, 5); Combat.knock(f, e.position(), 0.5, 0.3); } Fx.ring(L(e), e.position().add(0, 0.5 + (n % 8) * 0.1, 0), 2.5f + (n - 8) * 0.12f, GOLD, 1.5f, 26); slash(e, n % 8 == 0 ? 80 : -80, n % 8 == 0 ? -80 : 80, 30, GOLD); snd(e, SoundEvents.PLAYER_ATTACK_SWEEP, 1f, 1.1f + n * 0.01f); }
@@ -454,7 +465,7 @@ public abstract class ZeldaKits extends SlayerKit {
                 if (t != null && n >= 4 && n < 24) { Fx.beam(L(e), mz(e), mid(t), 0xffe080, 0.4f, 0.3); Vec3 p = e.position().add(e.getViewVector(1f).scale(2.5)); Vec3 d = p.subtract(t.position()); t.setDeltaMovement(d.scale(0.2)); t.hurtMarked = true; if (n % 6 == 0) Combat.damage(e, t, 2); }
                 if (n == 24 && t != null) { Vec3 f = e.getViewVector(1f); t.setDeltaMovement(f.x * 2, 0.3, f.z * 2); t.hurtMarked = true; Combat.damage(e, t, 9); }
             }).anim(anim(K.CAST, .8f, 1));
-            case "phantom_charge": return melee(id, 3.8, 90, 28, new int[] {12}, 14, 1.4, 0.3, 0xc0c0d0, K.DASH, 0, 2).onStart((e, t, n) -> Combat.lunge(e, 1.2, 0));
+            case "phantom_charge": return melee(id, 3.8, 90, 28, new int[] {12}, 14, 1.4, 0.3, 0xc0c0d0, K.DASH, 0, 2).onStart((e, t, n) -> approach(e, t, 1.2, 0));
             case "light_burst": return aoe(id, "none", 0, 7, 200, 28, 12, 5, 11, 1.2, LIGHT, K.CAST, null, false);
         }
         throw new IllegalArgumentException("unknown zelda attack " + id);
@@ -599,7 +610,7 @@ public abstract class ZeldaKits extends SlayerKit {
             "rapier_flurry", "bow_light", "din_fire", "nayru_love", "farore_wind", "light_burst", "magic_shot", "musou", "dodge"); } }
     public static class HwImpa extends ZeldaKits { public HwImpa() { super("zelda_hw_impa", "Impa (Hyrule Warriors)", "インパ (ゼルダ無双)", "Hyrule Warriors", new Look().tunic(0xa02030).hair(0xe8e8f0).under(0x302020).skin(0xe8b890).longHair().hatless().noShield().blade(0xd0d0d8, 0xa02030), 150, 0.32, 1.05f, 1,
             "greatsword_smash", "sword_combo", "spin_attack", "clone_strikes", "shuriken_volley", "dash_attack", "musou", "dodge"); } }
-    public static class HwLana extends ZeldaKits { public HwLana() { super("zelda_hw_lana", "Lana (Hyrule Warriors)", "ルナ (ゼルダ無双)", "Hyrule Warriors", new Look().dress().tunic(0x4a3a8a).hair(0x6a40a8).under(0x302060), 105, 0.33, 0.96f, 1,
+    public static class HwLana extends ZeldaKits { public HwLana() { super("zelda_hw_lana", "Lana (Hyrule Warriors)", "ラナ (ゼルダ無双)", "Hyrule Warriors", new Look().dress().tunic(0x4a3a8a).hair(0x6a40a8).under(0x302060), 105, 0.33, 0.96f, 1,
             "spear_thrust", "book_fire", "book_light", "cucco_swarm", "tornado_rod", "magic_shot", "musou", "dodge"); } }
     public static class HwLinkle extends ZeldaKits { public HwLinkle() { super("zelda_hw_linkle", "Linkle (Hyrule Warriors)", "リンクル (ゼルダ無双)", "Hyrule Warriors", new Look().tunic(0x3a9a3a).hair(0x6a3a1a).under(0xe0d0b0).noShield().hatless(), 110, 0.35, 0.95f, 1,
             "crossbow_burst", "bow_bomb", "sword_combo", "spin_attack", "dash_attack", "bomb", "musou", "dodge", "backflip"); } }

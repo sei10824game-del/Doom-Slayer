@@ -102,10 +102,20 @@ public class HollowKnight extends SlayerKit {
         // down slash / pogo: leap and bounce on the target
         out.add(AttackDef.of("pogo").range(1, 5).cd(70).weight(2).dur(24).weapon("nail")
                 .tick((e, t, n) -> {
-                    if (n == 2) { e.setDeltaMovement(e.getViewVector(1f).x * 0.4, 0.65, e.getViewVector(1f).z * 0.4); e.hurtMarked = true; }
+                    if (n == 2) KU.approach(e, t, .57, .65);
                     if (n == 10) {
-                        for (LivingEntity f : Combat.around(e, e.position(), 2.2)) { Combat.damage(e, f, 7); Fx.sparks(KU.L(e), mid(f), 6); }
-                        e.setDeltaMovement(0, 0.5, 0); e.hurtMarked = true; snd(e, SoundEvents.ANVIL_LAND, 0.4f, 2f);
+                        boolean landed = false;
+                        for (LivingEntity f : Combat.around(e, e.position().add(0, -1.5, 0), 2.2)) {
+                            if (f.getY() > e.getY() || !e.hasLineOfSight(f) || !Combat.damage(e, f, 7)) continue;
+                            landed = true;
+                            Fx.sparks(KU.L(e), mid(f), 6);
+                        }
+                        if (landed) {
+                            soul(e, 11);
+                            e.setDeltaMovement(0, .5, 0);
+                            e.hurtMarked = true;
+                            snd(e, SoundEvents.ANVIL_LAND, .4f, 2f);
+                        }
                     }
                 }).anim((p, t, a) -> { float k = bump(win(t, .1f, .85f)); p.rArmX = 0.8f * k; p.rHandX = 1.5f * k; p.lLegX = -0.7f * k; p.rLegX = -0.4f * k; p.bodyX += 0.2f * k; }));
 

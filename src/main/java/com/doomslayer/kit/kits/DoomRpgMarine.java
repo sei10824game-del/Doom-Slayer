@@ -547,6 +547,16 @@ public class DoomRpgMarine extends SlayerKit {
 
         // ---- weapons (gun space: origin = fist, barrel -z, y down)
         PartDefinition w;
+        w = rig.weapon(rig.rHand, "extinguisher");
+        Mat enamel = Mat.of(0xc53022).bevel(.21f);
+        rig.box(w, enamel, -2, -1, -4, 4, 7, 4);
+        rig.box(w, metal, -2, 5, -4, 4, 1, 4, .06f);
+        rig.box(w, Mat.of(0xf1e7c2), -2, 1, -4, 4, 2, 4, .05f);
+        rig.box(w, metal, -1, -3, -3, 2, 2, 2);
+        rig.box(w, gunDk, -1, -3, -8, 2, 2, 6);
+        rig.box(w, gunDk, -1.5f, -3.5f, -10, 3, 3, 2);
+        rig.box(w, enamel, -.5f, -4, -2, 1, 1, 4);
+
         w = rig.weapon(rig.rHand, "pistol");
         rig.box(w, gunM, -1, -4, -6, 2, 2, 7);
         rig.box(w, gunDk, -1, -2, -5, 2, 1, 5);

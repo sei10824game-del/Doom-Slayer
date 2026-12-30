@@ -71,6 +71,7 @@ public final class Rules {
             com.doomslayer.entity.SlayerEntity e = DoomSlayerMod.TYPES.get(kit).get().create(l);
             net.minecraft.world.entity.monster.Zombie z = net.minecraft.world.entity.EntityType.ZOMBIE.create(l);
             e.moveTo(base.x, base.y, base.z); z.moveTo(base.x + 3.5, base.y, base.z); z.setNoAi(true);
+            e.setNoAi(true);
             z.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(5000); z.setHealth(5000);
             l.addFreshEntity(e); l.addFreshEntity(z);
             try { kit.passive(e); e.tick(); } catch (Throwable ex) { fails.add(kit.id + " passive/tick: " + ex); }
@@ -85,7 +86,9 @@ public final class Rules {
                     for (int i = 0; i < d.duration + 2; i++) e.tick();
                     int made = 0; for (var en : l.getAllEntities()) if (en instanceof com.doomslayer.entity.SlayerProjectile) made++;
                     heavy.add(new Object[] {made * 10 / (d.duration + 2), kit.id + "." + d.id + " (" + made + " in " + d.duration + " ticks)"});
-                    e.forceStart(d, null); for (int i = 0; i < d.duration + 2; i++) e.tick(); // target died mid-attack
+                    // Clear the fallback target too, so tick() really receives null.
+                    e.setTarget(null);
+                    e.forceStart(d, null); for (int i = 0; i < d.duration + 2; i++) e.tick();
                     for (int k = 0; k <= 20; k++) {
                         var p = new com.doomslayer.anim.Pose(); d.anim.apply(p, k / 20f, 12.5f + k);
                         for (var fld : p.getClass().getFields()) if (fld.getType() == float.class) { float v = fld.getFloat(p); if (Float.isNaN(v) || Float.isInfinite(v)) { fails.add(kit.id + "." + d.id + " anim NaN in " + fld.getName() + " @t=" + k / 20f); break; } }

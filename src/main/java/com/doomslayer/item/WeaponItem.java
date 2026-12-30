@@ -202,8 +202,22 @@ public class WeaponItem extends Item {
             case SAW -> { for (LivingEntity t : cone(p, spec.range(), 0.75)) { Combat.harm(p, t, dmg); Fx.burst(l, ParticleTypes.CRIT, t.getBoundingBox().getCenter(), 4, 0.2, 0.3); } snd(l, p, SoundEvents.MINECART_RIDING, 0.5f, 1.7f); }
             case BULLET -> {
                 Map<LivingEntity, Integer> n = new LinkedHashMap<>(); // pellets on one target land as a single hit
+                // Rotate a full spread together. One pellet stays on the sight line and the rest
+                // cover successive equal-area rings, so a close blast cannot all scatter to one side.
+                boolean scatter = spec.pellets() > 1;
+                double angle = scatter ? p.getRandom().nextDouble() * Math.PI * 2 : 0;
+                Vec3 right = scatter ? Vec3.directionFromRotation(0, p.getYRot() + 90) : Vec3.ZERO;
+                Vec3 up = scatter ? right.cross(look).normalize() : Vec3.ZERO;
                 for (int i = 0; i < spec.pellets(); i++) {
-                    hits.clear(); Vec3 end = trace(p, jitter(p, look, spec.spread()), spec.range(), 1, hits); for (LivingEntity t : hits) n.merge(t, 1, Integer::sum);
+                    Vec3 direction;
+                    if (scatter) {
+                        double radius = spec.spread() * Math.sqrt((double) i / (spec.pellets() - 1));
+                        direction = look.add(right.scale(radius * Math.cos(angle))).add(up.scale(radius * Math.sin(angle))).normalize();
+                        angle += 2.399963229728653; // golden angle
+                    } else direction = jitter(p, look, spec.spread());
+                    hits.clear();
+                    Vec3 end = trace(p, direction, spec.range(), 1, hits);
+                    for (LivingEntity t : hits) n.merge(t, 1, Integer::sum);
                     SlayerProjectile.visual(l, ProjStyle.VIS_TRACER, m, end.subtract(m).scale(1 / 3.0), 0xffe6a0, 0.07f, 3, null); if (i < 3) Fx.flash(l, end, hits.isEmpty() ? 0xffe0a0 : 0xff9070, 0.25f);
                 }
                 n.forEach((t, k) -> { Combat.harm(p, t, dmg * k); if (spec.pellets() > 1) Combat.knock(t, p.position(), 0.06 * k, 0.02 * k); });
@@ -223,6 +237,21 @@ public class WeaponItem extends Item {
             case NADE -> { shoot(l, p, W_NADE, m, aim(p, m).add(0, 0.12, 0).normalize(), aimed() ? 1.5 : 1.0, 0); snd(l, p, aimed() ? SoundEvents.DISPENSER_LAUNCH : SoundEvents.SNOWBALL_THROW, 1f, 0.7f); }
             case ARROW -> { shoot(l, p, W_ARROW, m, aim(p, m), 2.8, 0); snd(l, p, dmg > 10 ? SoundEvents.CROSSBOW_SHOOT : SoundEvents.ARROW_SHOOT, 1f, 1.1f); }
             case DISC -> { shoot(l, p, W_DISC, m, aim(p, m), 1.3, 0); snd(l, p, SoundEvents.TRIDENT_THROW, 1f, 1.4f); }
+            case FOAM -> {
+                p.clearFire();
+                for (LivingEntity t : cone(p, spec.range(), .83)) {
+                    if (!p.hasLineOfSight(t)) continue;
+                    boolean burning = t.isOnFire();
+                    t.clearFire();
+                    Combat.harm(p, t, burning ? dmg * 2 : dmg);
+                    Combat.knock(t, p.position(), burning ? .61 : .24, .08);
+                }
+                for (int i = 0; i < 7; i++) {
+                    Vec3 v = jitter(p, look, .12).scale(.49 + l.random.nextDouble() * .21);
+                    l.sendParticles(ParticleTypes.SPIT, m.x, m.y, m.z, 0, v.x, v.y, v.z, 1);
+                }
+                snd(l, p, SoundEvents.FIRE_EXTINGUISH, .36f, 1.64f);
+            }
             case FLAME -> { for (LivingEntity t : cone(p, spec.range(), 0.8)) { Combat.harm(p, t, dmg); t.setSecondsOnFire(4); }
                 for (int i = 0; i < 6; i++) { Vec3 v = jitter(p, look, 0.14).scale(0.55 + l.random.nextDouble() * 0.2); l.sendParticles(ParticleTypes.FLAME, m.x, m.y, m.z, 0, v.x, v.y, v.z, 1); } if (l.getGameTime() % 4 < 2) snd(l, p, SoundEvents.FIRE_AMBIENT, 1f, 1.4f); }
             case HOOK -> { Vec3 end = trace(p, look, spec.range(), 1, hits); beam(l, m, end, tint, 0.35f, 6);

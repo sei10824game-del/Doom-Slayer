@@ -534,6 +534,18 @@ public class Doom64Marine extends SlayerKit {
 
         // ---- weapons (gun space: origin fist, barrel -z, y down) ----
         PartDefinition w;
+        w = rig.weapon(rig.rHand, "chainsaw");
+        Mat casing = Mat.of(0xb75221).bevel(.3f);
+        rig.box(w, gun, -2, -3, -6, 4, 4, 6);
+        rig.box(w, casing, -2.5f, -2.8f, -6, 5, 3, 4);
+        rig.box(w, leather, -1, -1, -1, 2, 4, 2);
+        rig.box(w, metal, -2, -5, -5, 4, 1, 1);
+        for (int i : new int[]{-2, 1}) rig.box(w, gun, i, -5, -5, 1, 2, 1);
+        rig.box(w, metal, -.5f, -2.5f, -16, 1, 3, 10);
+        for (int i = 0; i < 5; i++) {
+            rig.box(w, gun, -.5f, -3, -16 + i * 2, 1, 1, 1, .05f);
+            rig.box(w, gun, -.5f, 0, -15 + i * 2, 1, 1, 1, .05f);
+        }
         w = rig.weapon(rig.rHand, "pistol");
         rig.box(w, gun, -1, -3.5f, -7, 2, 2, 8);
         rig.box(w, leather, -1, -1.5f, -1.5f, 2, 4, 2);

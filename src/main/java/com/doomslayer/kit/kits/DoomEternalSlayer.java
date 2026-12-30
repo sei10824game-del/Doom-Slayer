@@ -124,7 +124,8 @@ public class DoomEternalSlayer extends SlayerKit {
 
     static void pellets(SlayerEntity e, LivingEntity t, int n, double spread, float dmg, double range, int rgb) {
         if (!ok(t)) return;
-        Vec3 from = gun(e); Random r = rng(e);
+        Vec3 from = e.distanceTo(t) < 2.5 ? Combat.muzzle(e, .22, .12, 0) : gun(e);
+        Random r = rng(e);
         for (int i = 0; i < n; i++) Combat.hitscan(e, from, Combat.dirTo(from, t, spread, r), range, dmg, 0, rgb);
         Fx.burst(L(e), ParticleTypes.FLAME, from, 5, 0.08, 0.06);
         Fx.burst(L(e), ParticleTypes.SMOKE, from, 4, 0.1, 0.02);
@@ -540,6 +541,7 @@ public class DoomEternalSlayer extends SlayerKit {
                 .tick((e, t, n) -> {
                     if (!ok(t)) return;
                     ServerLevel l = L(e);
+                    if (!Combat.isFoe(e, t) || !e.hasLineOfSight(t)) return;
                     if (n == 3) { Combat.sound(e, SoundEvents.FISHING_BOBBER_THROW, 1.4f, 0.6f); Combat.sound(e, SoundEvents.CHAIN_HIT, 1.2f, 0.8f); }
                     if (n >= 3 && n <= 14) {
                         Vec3 to = mid(t);
@@ -547,13 +549,17 @@ public class DoomEternalSlayer extends SlayerKit {
                         Fx.burst(l, ParticleTypes.SMALL_FLAME, to, 2, 0.15, 0.01);
                         t.setSecondsOnFire(2);
                         if (n >= 4 && e.distanceTo(t) > 2.2) {
-                            Vec3 d = to.subtract(e.position()).normalize();
-                            e.setDeltaMovement(d.x * 1.15, Math.max(0.15, d.y * 0.6 + 0.1), d.z * 1.15); e.hurtMarked = true; e.fallDistance = 0;
+                            Vec3 d = t.position().subtract(e.position());
+                            double speed = Math.min(1.15, Math.max(0, d.horizontalDistance() - 2.05));
+                            Vec3 pull = d.multiply(1, 0, 1).normalize().scale(speed);
+                            e.setDeltaMovement(pull.add(0, Math.max(-.45, Math.min(.6, d.y * .5 + .12)), 0));
+                            e.hurtMarked = true; e.fallDistance = 0;
                             Fx.burst(l, ParticleTypes.CLOUD, e.position().add(0, 0.8, 0), 2, 0.2, 0.01);
                         } else if (n >= 4) e.setDeltaMovement(e.getDeltaMovement().scale(0.2));
                     }
                     if (n == 16) {
-                        pellets(e, t, 22, 0.08, 2.4f, 10, 0xffb060);
+                        // At hook distance nearly every pellet connects. Reserve the heavier volley for the standalone shot.
+                        pellets(e, t, 16, 0.08, 1.7f, 10, 0xffb060);
                         Combat.gunSound(e, 0.5f); Combat.sound(e, SoundEvents.GENERIC_EXPLODE, 0.8f, 1.6f);
                         Combat.knock(t, e.position(), 1.4, 0.35); blood(e, mid(t), 20);
                     }

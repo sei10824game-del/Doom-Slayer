@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generates the player weapon items: icons, item models, lang files and WeaponData.java. Run from the repo root: python3 tools/genweapons.py
 Icons are original, generic shapes per weapon type (colour and proportions vary by id). To add or re-tune a weapon edit C / OVERRIDE / reg(...) and re-run."""
-import colorsys, hashlib, json, os
+import colorsys, hashlib, json, os, re
+from pathlib import Path
 from PIL import Image
 R = "src/main/resources/assets/doomslayer"
 
@@ -21,8 +22,9 @@ C = {
     "critter": ("critter", "SEEK", 7, 14, 5, 80, 1, .05, 40), "flame": ("flame", "FLAME", 1.5, 2, 60, 60, 1, 0, 7), "hook": ("hook", "HOOK", 3, 20, 0, 0, 1, 0, 26), "grav": ("grav", "GRAV", 9, 16, 0, 0, 1, 0, 20),
     "force": ("force", "PUSH", 7, 18, 6, 50, 1, 0, 8), "freeze": ("tablet", "FREEZE", 3, 80, 0, 0, 1, 0, 28), "strike": ("beacon", "STRIKE", 40, 500, 0, 0, 1, 0, 80), "heal": ("medkit", "HEAL", 8, 400, 0, 0, 1, 0, 0),
     "guard": ("shield", "GUARD", 5, 14, 0, 0, 1, 0, 3), "barrier": ("barrier", "BARRIER", 0, 500, 0, 0, 1, 0, 0), "cloak": ("cloak", "CLOAK", 0, 500, 0, 0, 1, 0, 0), "scan": ("scanner", "SCAN", 0, 200, 0, 0, 1, 0, 32),
+    "extinguisher": ("extinguisher", "FOAM", 2.5, 4, 24, 52, 1, 0, 7),
 }
-W = {}
+W = {"extinguisher": "extinguisher"}
 def reg(cls, ids):
     for i in ids.split():
         assert i not in W, i
@@ -55,6 +57,7 @@ NAMES = {"ma5c": "MA5C Assault Rifle", "ma5b": "MA5B Assault Rifle", "ma37": "MA
 def h(i, k=0): return hashlib.md5((i + str(k)).encode()).digest()[0]
 HUE = {"flame": .06, "medkit": .99, "grenade": .28, "bigcannon": .36, "launcher": .09, "nadelauncher": .12, "critter": .3, "hook": .1, "grav": .07, "tablet": .52, "beacon": .02, "barrier": .55, "scanner": .48, "cloak": .76, "book": .8, "disc": .1}
 def tint(i, icon):  # accent / energy colour, stable per id
+    if icon == "extinguisher": return (147, 218, 243)
     hue = (HUE.get(icon, h(i) / 255) + (h(i, 1) - 128) / 1800) % 1
     return tuple(int(c * 255) for c in colorsys.hsv_to_rgb(hue, .72, .95))
 def mix(a, b, t): return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
@@ -112,6 +115,16 @@ def icon(i, shape):
     elif s == "nadelauncher": gun(4, 13, 5, 3, grip=1, stock=1); disc(8, 8, 2.3, metal); px(8, 8, a, False); rect(13, 4, 14, 8, metal)
     elif s == "bigcannon": rect(1, 4, 9, 11, body); rect(1, 4, 9, 4, metal); rect(10, 3, 13, 5, metal); rect(10, 10, 13, 12, metal); disc(11, 7.5, 1.9, a, False); px(11, 7, (255, 255, 255), False); rect(3, 6, 6, 9, a, False); rect(4, 12, 5, 14, DARK)
     elif s == "grenade": disc(7.5, 9, 4.2, mix(DARK, a, .5)); rect(6, 3, 9, 4, metal); rect(10, 3, 11, 6, metal); rect(4, 9, 11, 9, a, False)
+    elif s == "extinguisher":
+        rect(3, 5, 9, 13, (195, 36, 34))
+        rect(3, 13, 9, 13, STEEL)
+        rect(5, 3, 7, 4, metal)
+        rect(4, 2, 9, 2, (237, 54, 42))
+        rect(3, 8, 9, 10, (244, 229, 196))
+        rect(4, 6, 4, 12, (246, 126, 85))
+        rect(7, 4, 12, 5, DARK)
+        rect(12, 3, 14, 6, metal)
+        px(6, 4, a, False)
     elif s == "bow":
         pts = [(5, 2), (7, 2), (9, 3), (11, 4), (12, 6), (13, 8), (13, 10)]; [(px(x, y, WOOD), px(x, y + 1, WOOD)) for x, y in pts]; diag(5, 3, 1, a); [px(5 + k, 3 + k, (225, 225, 215), False) for k in range(9)]; px(13, 12, a); diag(3, 13, 7, metal)
     elif s == "crossbow": diag(3, 13, 9, WOOD, 2); [px(5 + k, 2 + k // 3, metal) for k in range(7)]; [px(13 - k // 3, 4 + k, metal) for k in range(7)]; diag(9, 6, 4, a, 1, False)
@@ -167,6 +180,7 @@ if __name__ == "__main__":
         rows.append(f'        new Spec("{i}", Mode.{c["mode"]}, 0x{t[0]:02x}{t[1]:02x}{t[2]:02x}, {c["dmg"]}f, {c["rate"]}, {c["mag"]}, {c["reload"]}, {c["pellets"]}, {c["spread"]}, {c["range"]})')
     unknown = set(OVERRIDE) - set(W); assert not unknown, unknown
     MODES = {  # mode: (en, ja) right-click description
+        "FOAM": ("Hold right click to extinguish fires on yourself and repel enemies", "右クリック長押しで自分を消火し、敵を押し返す"),
         "BLADE": ("Right click: wide slash", "右クリック: なぎ払い"), "HEAVY": ("Right click: crushing sweep with heavy knockback", "右クリック: 大きく吹き飛ばす強打"), "SAW": ("Hold right click: grind", "右クリック長押し: 連続で削る"),
         "BULLET": ("Hold right click: fire", "右クリック長押し: 射撃"), "RAIL": ("Right click: shot that pierces every target", "右クリック: 敵を貫通する一撃"), "BEAM": ("Hold right click: continuous beam", "右クリック長押し: 照射し続ける"),
         "BOLT": ("Hold right click: energy bolts", "右クリック長押し: エネルギー弾"), "SEEK": ("Right click: homing shot", "右クリック: 追尾弾"), "BURST": ("Right click: exploding energy shot", "右クリック: 爆発するエネルギー弾"),
@@ -181,7 +195,21 @@ if __name__ == "__main__":
         names_ja = json.load(f)
     assert set(names_ja) == set(W), "Japanese name mismatch: " + str(set(names_ja) ^ set(W))
     ja = {"item.doomslayer.weapon_" + i: names_ja[i] for i in sorted(W)}
+    # The existing kit constructors already carry both display names.
+    quoted = r'"(?:\\.|[^"\\])*"'
+    kit_name = re.compile(r'super\(\s*(' + quoted + r')\s*,\s*(' + quoted + r')\s*,\s*(' + quoted + r')')
+    for source in sorted(Path("src/main/java/com/doomslayer/kit/kits").glob("*.java")):
+        for code, english, japanese in kit_name.findall(source.read_text(encoding="utf-8")):
+            key = "doomslayer.character." + json.loads(code)
+            en[key], ja[key] = json.loads(english), json.loads(japanese)
+    with open("tools/technique_names_ja.json", encoding="utf-8") as f:
+        for move, title in json.load(f).items():
+            key = "doomslayer.technique." + move
+            en[key] = move.replace("_", " ").title().replace("Br Combo", "BR Combo").replace("Visr ", "VISR ").replace("Emp ", "EMP ")
+            ja[key] = title
     for key, eng, jpn in (
+        ("technique", "Signature move · %s", "固有技　%s"),
+        ("technique_stats", "Reach %s blocks · Cooldown %s s", "射程 %s ブロック　再使用まで %s 秒"),
         ("spawn_egg", "%s (%s) Spawn Egg", "%s（%s）のスポーンエッグ"),
         ("ally.join", "%s joins you.", "%s が仲間になった"),
         ("ally.stay", "%s will hold position.", "%s はここで待機する"),

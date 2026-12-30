@@ -22,6 +22,7 @@ public abstract class SlayerKit {
     /** weapon shown when not attacking (mount names from Rig#weapon) */
     public String idleWeaponR, idleWeaponL;
     private List<AttackDef> attacks;
+    private AttackDef technique;
 
     protected SlayerKit(String id, String name, String nameJa, String game) {
         this.id = id; this.name = name; this.nameJa = nameJa; this.game = game;
@@ -37,9 +38,21 @@ public abstract class SlayerKit {
             com.doomslayer.kit.kits.MeleeFix.apply(this, attacks);
             com.doomslayer.kit.kits.RangedFix.apply(this, attacks);
             com.doomslayer.kit.kits.ResourceFix.apply(this, attacks);
+            // Append after legacy overrides. New moves supply their own timing and resource costs.
+            technique = com.doomslayer.kit.kits.Techniques.forKit(id);
+            if (technique != null) {
+                technique.needsLos = true;
+                attacks.add(technique);
+            }
             for (int i = 0; i < attacks.size(); i++) attacks.get(i).index = i;
         }
         return attacks;
+    }
+
+    public final AttackDef technique() { attacks(); return technique; }
+
+    public final net.minecraft.network.chat.Component displayName() {
+        return net.minecraft.network.chat.Component.translatableWithFallback("doomslayer.character." + id, name);
     }
 
     /** CLIENT: build all geometry with the Rig (also paints the texture atlas). */

@@ -33,7 +33,9 @@ public final class ResourceFix {
     public static void add(SlayerEntity e, String res, int n) { int[] r = RES.getOrDefault(res, new int[] {99, 99, 0, 0}); e.getPersistentData().putInt("rs_" + res, Math.max(0, Math.min(r[0], get(e, res) + n))); }
     private static int dur(SlayerEntity e, String w) { var d = e.getPersistentData(); return d.contains("rs_dur_" + w) ? d.getInt("rs_dur_" + w) : 30; }
 
-    private static AttackDef gate(AttackDef a, String res, int amt, String say) {
+    static AttackDef gate(AttackDef a, String res, int amt, String say) {
+        if (!RES.containsKey(res) || amt < 0 || amt > RES.get(res)[0])
+            throw new IllegalArgumentException("Invalid resource cost for " + a.id + " / " + res);
         var old = a.cond; var os = a.start;
         return a.when((e, t) -> get(e, res) >= amt && old.test(e, t)).onStart((e, t, n) -> { os.run(e, t, n); add(e, res, -amt); if (say != null && get(e, res) == 0) Prog.say(e, say, 0xffa040); });
     }
@@ -188,16 +190,27 @@ public final class ResourceFix {
     /** Spartans: shield = 70% of max health; ODSTs have a recharging stamina instead (40%, slower) */
     static int shieldMax(SlayerEntity e) { return (int) (e.getMaxHealth() * (e.kit.getClass().getSimpleName().contains("Odst") ? 0.4 : 0.7)); }
     /** true while the energy shield still holds something (for the shimmer effect) */
-    public static boolean shieldUp(SlayerEntity e) { return isHalo(e.kit.getClass().getSimpleName()) && get(e, "shield") > 0; }
+    public static boolean shieldUp(SlayerEntity e) {
+        return isHalo(e.kit.getClass().getSimpleName()) && (get(e, "shield") > 0 || e.getAbsorptionAmount() > 0);
+    }
+    static void discharge(LivingEntity target) {
+        if (target instanceof SlayerEntity s && shieldUp(s)) {
+            var data = s.getPersistentData();
+            data.putInt("rs_shield", 0);
+            data.putLong("rs_hitAt", s.level().getGameTime());
+            s.setAbsorptionAmount(0);
+        }
+    }
 
     /** per-tick regeneration (server) */
     public static void tick(SlayerEntity e) {
         String n = e.kit.getClass().getSimpleName(); int t = e.tickCount;
         if (n.equals("TotK")) regen(e, "zonai", t);
+        if (n.equals("SkywardSword")) regen(e, "stamina", t);
+        if (n.equals("EchoesZelda")) { regen(e, "echo", t); regen(e, "senergy", t); }
+        if (n.equals("Doom3RoeMarine")) regen(e, "grabber", t);
         if (e.kit instanceof ZeldaKits) { regen(e, "magic", t); regen(e, "arrows", t); regen(e, "bombs", t); }
         else if (n.equals("ZeroKatana")) regen(e, "chron", t);
-        else if (n.equals("SkywardSword")) regen(e, "stamina", t);
-        else if (n.equals("EchoesZelda")) { regen(e, "echo", t); regen(e, "senergy", t); }
         else if (n.equals("Omori")) { regen(e, "juice", t); if (e.getHealth() / e.getMaxHealth() < 0.3f && t % 40 == 20) add(e, "juice", 1); } // SAD recovers JUICE faster
         else if (n.equals("Hornet")) regen(e, "tools", t);
         else if (n.startsWith("Ds") || n.startsWith("DeadSpace")) regen(e, "stasis", t);

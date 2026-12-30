@@ -17,6 +17,8 @@ public class AttackDef {
     /** if > 0 the entity only starts this attack when health fraction <= this (execution/glory kill style) */
     public float maxHealthFrac = 2f;
     public Cond cond = (e, t) -> true;
+    public Cond preferred;
+    public int guardStart, guardEnd;
     public Tick tick = (e, t, n) -> {};
     public Tick start = (e, t, n) -> {};
     public Tick end = (e, t, n) -> {};
@@ -32,6 +34,10 @@ public class AttackDef {
     public AttackDef weapons(String r, String l) { weaponR = r; weaponL = l; return this; }
     public AttackDef weapon(String r) { weaponR = r; return this; }
     public AttackDef when(Cond c) { cond = c; return this; }
+    /** Increase the chance of a situational move without overriding range, resource or cooldown rules. */
+    public AttackDef prefer(Cond c) { preferred = c; return this; }
+    /** Parry the first frontal melee hit in [start, end). */
+    public AttackDef guard(int start, int end) { guardStart = start; guardEnd = end; return this; }
     public AttackDef lowHealthTarget(float frac) { maxHealthFrac = frac; return this; }
     public AttackDef moving() { canMove = true; return this; }
     public AttackDef noLos() { needsLos = false; return this; }

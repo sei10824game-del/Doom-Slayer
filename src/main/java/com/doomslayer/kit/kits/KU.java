@@ -24,6 +24,15 @@ final class KU {
         return t == null ? e.getViewVector(1f) : Combat.dirTo(mz(e), t, spread, new Random(e.getRandom().nextLong()));
     }
     static Vec3 mid(LivingEntity t) { return t.position().add(0, t.getBbHeight() * 0.6, 0); }
+
+    /** Brake inside sword reach. Repeated wind-up steps must not carry the attacker past its target. */
+    static void approach(SlayerEntity e, LivingEntity t, double maxSpeed, double up) {
+        if (t == null || !t.isAlive()) return;
+        Vec3 v = t.position().subtract(e.position()).multiply(1, 0, 1);
+        double speed = Math.min(maxSpeed, Math.max(0, v.length() - 1.45) * (up > .15 ? .17 : .32));
+        e.setDeltaMovement(v.normalize().scale(speed).add(0, up > 0 ? up : e.getDeltaMovement().y, 0));
+        e.hurtMarked = true;
+    }
     static void flash(SlayerEntity e, int rgb) {
         Fx.burst(L(e), ParticleTypes.FLAME, mz(e), 2, 0.04, 0.02); Fx.dustBurst(L(e), rgb, 1.1f, mz(e), 4, 0.08);
     }

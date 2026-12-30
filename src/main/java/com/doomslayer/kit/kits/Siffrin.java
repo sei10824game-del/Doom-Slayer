@@ -107,8 +107,9 @@ public class Siffrin extends SlayerKit {
         // Rewind step: blink back and strike
         out.add(AttackDef.of("rewind_strike").range(2, 9).cd(110).weight(2).dur(22).weapon("knife")
                 .tick((e, t, n) -> {
-                    if (n == 2) { Vec3 b = e.getViewVector(1f).scale(-2.5); e.setDeltaMovement(b.x * 0.5, 0.1, b.z * 0.5); e.hurtMarked = true; Fx.dustBurst(KU.L(e), PURPLE, 1.2f, e.position().add(0, 1, 0), 10, 0.4); snd(e, SoundEvents.ENDERMAN_TELEPORT, 0.7f, 1.4f); }
-                    if (n == 8) { Combat.lunge(e, 1.7, 0.02); Fx.dustBurst(KU.L(e), STAR, 1f, e.position().add(0, 1, 0), 8, 0.3); }
+                    if (n == 2) { Vec3 b = e.getViewVector(1f).scale(-.85); e.setDeltaMovement(b.x * 0.5, 0.1, b.z * 0.5); e.hurtMarked = true; Fx.dustBurst(KU.L(e), PURPLE, 1.2f, e.position().add(0, 1, 0), 10, 0.4); snd(e, SoundEvents.ENDERMAN_TELEPORT, 0.7f, 1.4f); }
+                    if (n == 8) { KU.approach(e, t, 1.7, .02); Fx.dustBurst(KU.L(e), STAR, 1f, e.position().add(0, 1, 0), 8, 0.3); }
+                    if (n == 9 || n == 10) KU.approach(e, t, 1.65, 0);
                     if (n == 12) { slash(e, 80, -80, 0, STAR); melee(e, 3.6, 13, 0.9, 0.2, STAR); snd(e, SoundEvents.PLAYER_ATTACK_CRIT, 1f, 1.2f); }
                 }).anim((p, t, a) -> { float k = bump(win(t, .08f, .75f)); p.rArmX = lerp(p.rArmX, -1.5f, win(t, .4f, .55f)); p.bodyX += 0.7f * win(t, .35f, .6f) - 0.3f * win(t, .05f, .3f); p.rootY -= 1f * k; p.lLegX = -0.8f * k; p.rLegX = 0.6f * k; }));
 

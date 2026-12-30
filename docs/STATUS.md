@@ -1,6 +1,8 @@
 # STATUS (replaces the stub notes in HANDOFF.md / HANDOFF2.md)
 
-- 78 kits registered (`kit/Kits.java`), 1,231 attacks and 212 player weapons in 1.1.0.
+- 78 kits registered (`kit/Kits.java`), 1,309 actions including 78 signature moves and 213 player weapons in 1.2.0. See [the character guide](ROSTER.md).
+- `SlayerKit.attacks()` appends one signature move per kit after the legacy overrides, preserving existing indices. The definitions live in `Firearms`, `CloseCombat` and `Adventure`. The `Techniques` helpers drive animation and hits from the same server tick numbers. Supply costs explicitly, since `ResourceFix.apply` has already run.
+- `prefer` multiplies selection weight by four under a tactical condition. Eligibility still checks range, sight, health, costs and cooldown. Each beat checks the current target, faction, distance and sight again. A counter blocks one frontal melee hit in ticks 2 through 9.
 - Shared systems (all in `kit/kits/`): `KU` (helpers, strike/gun/throw poses), `MeleeFix` / `RangedFix` (animation overrides by attack id),
   `ResourceFix` (magic, ammo, shields, charges...), `Prog` (progression: beads, hearts, levels, power-ups), `ZeldaKits`, `DeadSpaceKits`, `BlasphemousKits`.
 - Effects are custom-rendered (`client/ProjectileRenderer`): tracers, beams, flashes, blasts, rings, slashes, auras, shields, particle puffs.
@@ -13,7 +15,9 @@
   - Add `DOOMSLAYER_SEQUENCE=1` to the held-weapon run to capture firing and reloading at the test range (95 numbered frames per weapon, 20 ticks/s).
   - `DOOMSLAYER_MODELTEST=<dir> xvfb-run ./gradlew runClient` bakes each kit's skeleton and texture atlases, tests pose transitions, then exercises the 22 hand model families and checks for leaked transforms.
   - `DOOMSLAYER_SHOTS=<dir> [DOOMSLAYER_ONLY=id,id] [DOOMSLAYER_NOATK=1] [DOOMSLAYER_FXDEMO=1] xvfb-run ./gradlew runClient -PquickWorld=<save>` screenshots kits / effects.
-- New kit checklist: register in `Kits.java`, add `assets/doomslayer/models/item/<id>_spawn_egg.json`, run the self-test.
+  - The server prints `ISOLATED` for every fresh-target action without AI follow-up. Support actions can correctly deal zero. Signature moves must be selectable by the weighted picker, start normally and inflict damage. Extra checks cover parries, group targeting, gauge recovery, cover, EMP, spread and the repaired attacks.
+  - The model test verifies poses and hand mounts on each tick. Set `DOOMSLAYER_TECHNIQUES=1` with `DOOMSLAYER_SHOTS` for signature poses against an invisible practice target. Use the same disposable-world precautions.
+- New kit checklist: register in `Kits.java`, add `assets/doomslayer/models/item/<id>_spawn_egg.json`, define a signature move, add its Japanese title in `tools/technique_names_ja.json`, regenerate with `python3 tools/genweapons.py` and run the server and model tests.
 - Known gaps (need UI/vehicles, deliberately skipped): vehicles, stamina climbing/gliding, cooking, equipment screens, squad commands.
 
 ## Player weapon items
@@ -21,7 +25,7 @@
 - `item/WeaponItem.java`: one `Mode` = one behaviour. `use()` opens a short firing window, `inventoryTick()` fires inside it at the weapon's own rate. Magazine in NBT `Ammo`; sneak + right click reloads.
 - Projectiles, blasts and damage work for slayers and players through `Combat.canHarm / harm / harmBlast`.
 - Slayers drop one of their weapons at 25% (+5% per looting level).
-- For 130 aimed weapons, `WeaponData.Spec.frame()` selects a `GunMesh` in first and third person. Inventory, ground and item frames use the existing icons. `WeaponFeedback` sends shot and reload events to the shooter only. The client samples each hand's motion using server cooldowns.
+- For 131 aimed weapons, `WeaponData.Spec.frame()` selects a `GunMesh` in first and third person. Inventory, ground and item frames use the existing icons. `WeaponFeedback` sends shot and reload events to the shooter only. The client samples each hand's motion using server cooldowns.
 
 ## Look of the models (shared by all kits)
 - `Mat` paints in two stages with 4 texels per model pixel. Visor glass uses a reflected horizon. Weapon lights use a separate mask tinted by the gun.

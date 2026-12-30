@@ -41,6 +41,7 @@ public class Hornet extends SlayerKit {
     /** Mask Shards (4 = +HP), Spool Fragments, needle upgrades from bosses */
     @Override
     public void onKill(SlayerEntity e, LivingEntity v) {
+        super.onKill(e, v);
         if (Prog.strong(v)) { Prog.piece(e, "hn_shard", 4, 0.1, "Mask Shard", 0xffe0e8); }
         if (Prog.boss(v)) { int n = Prog.add(e, "hn_needle", 1); Prog.growDmg(e, 0.12f); Prog.say(e, "Needle sharpened (" + n + ")", 0xc01830); }
         silk(e, 2);

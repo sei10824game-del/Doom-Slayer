@@ -61,8 +61,24 @@ final class GunMesh {
             case LAUNCHER, NADELAUNCHER, FLAME, MINIGUN -> heavy(f);
             case PLASMA, BEAM, RAIL, CANNON, BIGCANNON, NEEDLER -> energy(f);
             case GRAV, FORCE, HOOK -> tool(f);
+            case EXTINGUISHER -> extinguisher();
             default -> throw new IllegalArgumentException("No hand model for " + f);
         }
+    }
+
+    private void extinguisher() {
+        Mat red = metal(0xc72c24);
+        box(body, FRAME, -1, -3, -7, 2, 2, 8);
+        box(slide, red, -.5f, -4, -5, 1, 1, 7);
+        box(front, RUBBER, -1, -1, -7, 2, 2, 5);
+        box(front, STEEL, -1.5f, -1.5f, -8, 3, 3, 2);
+        inset(front, RUBBER, -1, -1, -8.4f, 2, 2, 1);
+        box(mag, STEEL, -1, -1, -3, 2, 2, 2);
+        box(mag, red, -2, 1, -4, 4, 8, 4);
+        box(mag, FRAME, -2, 9, -4, 4, 1, 4);
+        inset(mag, TRIM, -2.4f, 3, -4, 1, 3, 4);
+        inset(mag, TRIM, 1.4f, 3, -4, 1, 3, 4);
+        inset(mag, LIGHT, -1.5f, -.8f, -2.5f, 1, 1, 1);
     }
 
     private void pistol(Frame f) {

@@ -3,9 +3,7 @@ package com.doomslayer.entity;
 import com.doomslayer.Rules;
 import com.doomslayer.kit.AttackDef;
 import com.doomslayer.kit.SlayerKit;
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -193,29 +191,46 @@ public class SlayerEntity extends PathfinderMob {
 
     public boolean isAttacking() { return entityData.get(ATK) >= 0; }
     /** self-test helper: start an attack ignoring cooldowns */
-    public void forceStart(AttackDef d, LivingEntity t) { gcd = 0; cds[d.index] = 0; atkTarget = t; serverTick = 0; entityData.set(ATK, d.index); d.start.run(this, t, 0); }
-    public boolean tryStart(AttackDef d, LivingEntity t) {
-        if (isAttacking() || gcd > 0 || cds[d.index] > 0) return false;
-        atkTarget = t; serverTick = 0; entityData.set(ATK, d.index);
+    public void forceStart(AttackDef d, LivingEntity t) {
+        gcd = 0;
+        cds[d.index] = 0;
+        startAttack(d, t);
+    }
+    private boolean parried;
+    public boolean parried() { return parried; }
+    private void startAttack(AttackDef d, LivingEntity t) {
+        parried = false;
+        atkTarget = t;
+        serverTick = 0;
+        entityData.set(ATK, d.index);
         d.start.run(this, t, 0);
+    }
+    private boolean eligible(AttackDef d, LivingEntity t, double dist) {
+        return cds[d.index] == 0 && dist >= d.minRange && dist <= d.maxRange
+                && t.getHealth() <= d.maxHealthFrac * t.getMaxHealth()
+                && (!d.needsLos || hasLineOfSight(t)) && d.cond.test(this, t);
+    }
+    public boolean tryStart(AttackDef d, LivingEntity t) {
+        if (isAttacking() || gcd > 0 || t == null || !t.isAlive() || !eligible(d, t, distanceTo(t))) return false;
+        startAttack(d, t);
         return true;
     }
 
     /** weighted random choice among attacks usable right now */
     @Nullable public AttackDef pickAttack(LivingEntity t) {
+        if (isAttacking() || gcd > 0 || t == null || !t.isAlive()) return null;
         double dist = distanceTo(t);
-        List<AttackDef> ok = new ArrayList<>(); int total = 0;
+        // Weighted reservoir sampling avoids allocating a candidate list every AI tick.
+        AttackDef choice = null;
+        int total = 0;
         for (AttackDef d : kit.attacks()) {
-            if (cds[d.index] > 0 || dist < d.minRange || dist > d.maxRange) continue;
-            if (t.getHealth() / t.getMaxHealth() > d.maxHealthFrac) continue;
-            if (d.needsLos && !hasLineOfSight(t)) continue;
-            if (!d.cond.test(this, t)) continue;
-            ok.add(d); total += d.weight;
+            if (!eligible(d, t, dist)) continue;
+            int weight = d.weight;
+            if (d.preferred != null && d.preferred.test(this, t)) weight *= 4;
+            total += weight;
+            if (random.nextInt(total) < weight) choice = d;
         }
-        if (ok.isEmpty()) return null;
-        int r = random.nextInt(total);
-        for (AttackDef d : ok) { r -= d.weight; if (r < 0) return d; }
-        return ok.get(0);
+        return choice;
     }
 
     // ---------- ownership / faction ----------
@@ -286,6 +301,18 @@ public class SlayerEntity extends PathfinderMob {
         Entity s = src.getEntity();
         if (s instanceof SlayerEntity o && !rival(this, o)) return false; // no friendly fire between same-owner slayers
         if (!level().isClientSide) {
+            AttackDef move = currentAttack();
+            if (move != null && !parried && serverTick >= move.guardStart && serverTick < move.guardEnd &&
+                    amt > 0 && s instanceof LivingEntity attacker && s == src.getDirectEntity() &&
+                    com.doomslayer.fx.Combat.isFoe(this, attacker) && distanceToSqr(attacker) <= 25 &&
+                    getViewVector(1).dot(attacker.position().subtract(position()).normalize()) > .3 &&
+                    hasLineOfSight(attacker) && !src.is(net.minecraft.tags.DamageTypeTags.BYPASSES_SHIELD)) {
+                parried = true;
+                com.doomslayer.fx.Fx.shield((net.minecraft.server.level.ServerLevel) level(),
+                        getEyePosition().add(getViewVector(1).scale(.75)), getViewVector(1), 0xffe8a1, .85f);
+                com.doomslayer.fx.Combat.sound(this, net.minecraft.sounds.SoundEvents.SHIELD_BLOCK, .8f, 1.35f);
+                return false;
+            }
             float before = amt; amt = kit.modifyDamage(this, src, amt);
             var res = getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
             boolean guarded = amt < before || (res != null && res.getAmplifier() >= 2), halo = kit.getClass().getSimpleName().startsWith("Halo");
@@ -321,11 +348,11 @@ public class SlayerEntity extends PathfinderMob {
         if (hand != InteractionHand.MAIN_HAND || level().isClientSide) return InteractionResult.sidedSuccess(level().isClientSide);
         if (getOwnerId() == null) {
             setOwner(p.getUUID());
-            p.displayClientMessage(Component.translatable("doomslayer.ally.join", kit.name), true);
+            p.displayClientMessage(Component.translatable("doomslayer.ally.join", kit.displayName()), true);
         }
         else if (p.getUUID().equals(getOwnerId()) && p.isShiftKeyDown()) {
             entityData.set(STAY, !isStaying());
-            p.displayClientMessage(Component.translatable(isStaying() ? "doomslayer.ally.stay" : "doomslayer.ally.follow", kit.name), true);
+            p.displayClientMessage(Component.translatable(isStaying() ? "doomslayer.ally.stay" : "doomslayer.ally.follow", kit.displayName()), true);
         }
         else if (p.getUUID().equals(getOwnerId())) { // manual retarget: next-nearest hostile around the owner
             LivingEntity cur = getTarget(), best = null; double bd = Double.MAX_VALUE;
@@ -333,8 +360,8 @@ public class SlayerEntity extends PathfinderMob {
                 double d = e.distanceToSqr(p); if (d < bd) { bd = d; best = e; }
             }
             setTarget(best); if (isAttacking()) interruptAttack();
-            p.displayClientMessage(best == null ? Component.translatable("doomslayer.ally.clear", kit.name)
-                    : Component.translatable("doomslayer.ally.target", kit.name, best.getName()), true);
+            p.displayClientMessage(best == null ? Component.translatable("doomslayer.ally.clear", kit.displayName())
+                    : Component.translatable("doomslayer.ally.target", kit.displayName(), best.getName()), true);
         }
         return InteractionResult.SUCCESS;
     }
@@ -351,7 +378,7 @@ public class SlayerEntity extends PathfinderMob {
         if (best != null) setTarget(best);
     }
 
-    @Override public Component getTypeName() { return Component.literal(kit.name + " (" + kit.game + ")"); }
+    @Override public Component getTypeName() { return kit.displayName().copy().append(" (" + kit.game + ")"); }
     @Override public boolean removeWhenFarAway(double d) { return false; }
     @Override public boolean isPushable() { return super.isPushable(); }
 
@@ -393,7 +420,7 @@ public class SlayerEntity extends PathfinderMob {
                 getLookControl().setLookAt(t, 30, 30);
                 AttackDef d = pickAttack(t);
                 double dist = distanceTo(t);
-                if (d != null && tryStart(d, t)) return;
+                if (d != null) { startAttack(d, t); return; }
                 if (isStaying() && dist > 3) { getNavigation().stop(); return; }
                 boolean ranged = kit.attacks().stream().anyMatch(a -> a.maxRange > 6);
                 if (ranged && dist < kit.preferredRange * 0.6 && kit.attacks().stream().noneMatch(a -> a.maxRange <= 4 && cds[a.index] == 0)) {

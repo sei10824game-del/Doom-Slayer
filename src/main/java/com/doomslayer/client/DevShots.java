@@ -29,6 +29,37 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = DoomSlayerMod.MODID, value = Dist.CLIENT)
 public final class DevShots {
     private DevShots() {}
+    /** Dump the final definitions, including shared overrides and generated kits. */
+    public static void audit(SlayerKit kit, SlayerModel model) {
+        var rig = KitClient.get(kit).rig;
+        var right = rig.weapons.stream().filter(w -> model.rHand.hasChild("w_" + w)).toList();
+        var left = rig.weapons.stream().filter(w -> model.lHand.hasChild("w_" + w)).toList();
+        System.out.println("ROSTER " + String.join("\t", kit.id, kit.name, kit.game,
+                String.valueOf(kit.idleWeaponR), String.valueOf(kit.idleWeaponL), String.join(",", right), String.join(",", left)));
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        checkHand(kit.id, "right", right, kit.idleWeaponR);
+        checkHand(kit.id, "left", left, kit.idleWeaponL);
+        for (var d : kit.attacks()) {
+            System.out.println("MOVE " + kit.id + "\t" + d.id + "\t" + d.weaponR + "\t" + d.weaponL +
+                    "\t" + d.minRange + "\t" + d.maxRange + "\t" + d.cooldown + "\t" + d.duration + "\t" + d.weight);
+            if (!ids.add(d.id) || d.weight <= 0 || d.duration < 1 || d.minRange > d.maxRange)
+                throw new IllegalStateException("Invalid move " + kit.id + "." + d.id);
+            for (int frame = 0; frame <= d.duration; frame++) {
+                Pose p = new Pose();
+                p.weaponR = d.weaponR != null ? d.weaponR : kit.idleWeaponR;
+                p.weaponL = d.weaponL != null ? d.weaponL : kit.idleWeaponL;
+                d.anim.apply(p, (float) frame / d.duration, frame);
+                checkHand(kit.id + "." + d.id, "right", right, p.weaponR);
+                checkHand(kit.id + "." + d.id, "left", left, p.weaponL);
+                if (!Float.isFinite(p.rArmX + p.lArmX + p.bodyX + p.rootY + p.rLegX + p.lLegX))
+                    throw new IllegalStateException("Non-finite pose " + kit.id + "." + d.id + " at " + frame);
+            }
+        }
+    }
+    private static void checkHand(String move, String hand, List<String> mounted, String key) {
+        if (key != null && !key.isEmpty() && !key.equals("none") && !mounted.contains(key))
+            throw new IllegalStateException("Missing " + hand + " model " + key + " in " + move);
+    }
     public static void verifyFrames() {
         GunRenderer.verifyFrames();
         Pose right = new Pose(), left = new Pose();
@@ -62,8 +93,14 @@ public final class DevShots {
             case 0 -> { new File(DIR).mkdirs(); for (SlayerKit k : Kits.ALL) if (ONLY == null || List.of(ONLY.split(",")).contains(k.id)) KITS.add(k); mc.options.hideGui = true; kitIdx = 0; phase = 1; }
             case 1 -> {
                 if (kitIdx >= KITS.size()) { System.out.println("DEVSHOTS DONE " + KITS.size()); System.exit(0); }
-                SlayerKit kit = KITS.get(kitIdx); picks.clear(); var atks = kit.attacks(); if (System.getenv("DOOMSLAYER_NOATK") == null) picks.add(atks.get(0));
-                if (System.getenv("DOOMSLAYER_NOATK") == null) for (AttackDef d : atks) if (d.maxRange > 6 && d.duration >= 16 && d != atks.get(0)) { picks.add(d); break; }
+                SlayerKit kit = KITS.get(kitIdx);
+                picks.clear();
+                var atks = kit.attacks();
+                if (System.getenv("DOOMSLAYER_TECHNIQUES") != null) picks.add(kit.technique());
+                else if (System.getenv("DOOMSLAYER_NOATK") == null) {
+                    picks.add(atks.get(0));
+                    for (AttackDef d : atks) if (d.maxRange > 6 && d.duration >= 16 && d != atks.get(0)) { picks.add(d); break; }
+                }
                 server.execute(() -> spawn(server, kit)); cnt = 35; phase = 2;
             }
             case 2 -> {
@@ -71,9 +108,35 @@ public final class DevShots {
                 if (cnt == 5) for (var en : mc.level.entitiesForRendering()) if (en instanceof com.doomslayer.entity.SlayerProjectile p) System.out.println("DEVSHOTS ENT " + KITS.get(kitIdx).id + " style=" + p.style().resolved() + " name=" + p.style().name + " size=" + p.sizeOv() + " life=" + p.life() + " age=" + p.tickCount + " at " + p.position());
                 if (--cnt <= 0) { shot(mc, KITS.get(kitIdx).id + "_idle"); atkStep = 0; cnt = -1; phase = 3; } }
             case 3 -> {
-                if (atkStep >= picks.size()) { server.execute(() -> { if (cur != null) cur.discard(); cur = null; }); kitIdx++; phase = 1; return; }
+                if (atkStep >= picks.size()) {
+                    server.execute(() -> {
+                        if (cur != null) cur.discard();
+                        if (practiceTarget != null) practiceTarget.discard();
+                        practiceTarget = null;
+                        cur = null;
+                    });
+                    kitIdx++; phase = 1; return;
+                }
                 AttackDef d = picks.get(atkStep);
-                if (cnt == -1) { server.execute(() -> { if (cur != null) cur.forceStart(d, null); }); cnt = Math.max(4, (int) (d.duration * 0.45f)) + 3; }
+                if (cnt == -1) {
+                    server.execute(() -> {
+                        if (cur == null) return;
+                        if (System.getenv("DOOMSLAYER_TECHNIQUES") != null) {
+                            var l = (ServerLevel) cur.level();
+                            practiceTarget = net.minecraft.world.entity.EntityType.HUSK.create(l);
+                            double dist = Math.max(3.55, d.minRange + .6);
+                            practiceTarget.moveTo(cur.getX() + dist * .49, cur.getY(), cur.getZ() - dist * .87);
+                            practiceTarget.setNoAi(true);
+                            practiceTarget.setSilent(true);
+                            practiceTarget.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                                    net.minecraft.world.effect.MobEffects.INVISIBILITY, 120, 0, false, false));
+                            l.addFreshEntity(practiceTarget);
+                            cur.setTarget(practiceTarget);
+                        }
+                        cur.forceStart(d, practiceTarget);
+                    });
+                    cnt = Math.max(4, (int) (d.duration * 0.45f)) + 3;
+                }
                 else if (--cnt == 0) { shot(mc, KITS.get(kitIdx).id + "_atk_" + d.id); atkStep++; cnt = -1; }
             }
             default -> { }
@@ -131,6 +194,7 @@ public final class DevShots {
         }
     }
 
+    private static net.minecraft.world.entity.monster.Zombie practiceTarget;
     private static void spawn(net.minecraft.server.MinecraftServer server, SlayerKit kit) {
         ServerLevel l = server.overworld(); var sp = l.getSharedSpawnPos(); double x = sp.getX() + 0.5, z = sp.getZ() + 0.5; double y = l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sp.getX(), sp.getZ());
         var bp = new net.minecraft.core.BlockPos.MutableBlockPos(); int by = (int) y; // clean studio: stone floor + pale backdrop so models read clearly

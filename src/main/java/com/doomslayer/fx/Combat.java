@@ -139,7 +139,28 @@ public final class Combat {
     public static SlayerProjectile shoot(SlayerEntity s, ProjStyle style, Vec3 from, Vec3 dir, double speed, float dmg) {
         SlayerProjectile p = new SlayerProjectile(DoomSlayerMod.PROJECTILE.get(), s.level());
         p.setOwner(s); p.setStyle(style); p.damage = dmg;
-        p.setPos(from); p.setDeltaMovement(dir.normalize().scale(speed));
+        Vec3 velocity = dir.normalize().scale(speed);
+        AttackDef move = s.currentAttack();
+        // Thrown AI grenades only. Leave player aim, spread volleys and scripted rain untouched.
+        if (move != null && (move.id.endsWith("grenade") || move.id.equals("floater_bomb"))
+                && style.gravity != 0 && style.homing == 0
+                && isFoe(s, s.atkTarget) && speed > 0) {
+            Vec3 offset = s.atkTarget.getBoundingBox().getCenter().subtract(from);
+            int flight = (int) Math.ceil(offset.horizontalDistance() / speed);
+            if (flight >= 2 && flight <= Math.min(40, style.life) && dir.normalize().dot(offset.normalize()) > .65) {
+                // SlayerProjectile applies drag and gravity BEFORE each step, including the first.
+                double travel = 0, drop = 0;
+                for (int i = 0; i < flight; i++) {
+                    travel = (travel + 1) * style.drag;
+                    drop = drop * style.drag + (i + 1) * style.gravity;
+                }
+                if (travel > 0) {
+                    Vec3 lob = offset.add(0, drop, 0).scale(1 / travel);
+                    if (lob.length() <= speed * 1.42) velocity = lob;
+                }
+            }
+        }
+        p.setPos(from); p.setDeltaMovement(velocity);
         s.level().addFreshEntity(p);
         if (style.visible && style.size < 0.7f) Fx.flash((ServerLevel) s.level(), from, style.rgb, Math.min(0.6f, 0.3f + style.size * 0.3f)); // muzzle flash
         return p;
